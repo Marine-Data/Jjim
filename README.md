@@ -18,6 +18,7 @@ Listes d'achats sur téléphone : colle le lien d'un article vu en ligne, Jjim r
 - **Budget par catégorie** : « ⋯ » sur une catégorie → Budget. Une barre montre ce qui reste ou le dépassement.
 - **Comparer** : « ⋯ » → « Comparer deux articles » (prix, écart, remise, boutique, priorité, notes côte à côte).
 - **Historique des prix** : chaque changement de prix est noté ; la fiche montre le prix le plus bas et une courbe, la liste affiche « ↓ » quand le prix a baissé.
+- **Vérification des prix** : à chaque ouverture, Jjim relit les prix des articles qui ont un lien (au plus toutes les 6 h, 15 articles à la fois) et signale les baisses. Menu → « Actualiser les prix » pour tout relire. Pas de tâche planifiée : c'est la fonction `achats-price-check` qui lit les sites, pas le téléphone. Elle ajoute aussi la photo des articles qui n'en ont pas.
 - **Hors ligne** : la liste reste lisible ; les changements faits sans réseau sont envoyés automatiquement au retour de la connexion.
 
 Certains sites (Decathlon, Leroy Merlin, parfois Amazon) bloquent la lecture automatique : Jjim devine alors le nom depuis l'adresse et il suffit d'ajouter le prix.

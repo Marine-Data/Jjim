@@ -163,6 +163,7 @@ async function start() {
   const cached = store.get("jjim-cache-" + user.id);
   if (cached) { try { ({ cats, items, budget, hist = {} } = JSON.parse(cached)); loaded = true; render(); } catch {} }
   if (queue.length && navigator.onLine) await flush(); else await load();
+  checkPrices(false);
   if (pendingShare) { const u = pendingShare; pendingShare = null; addFromUrl(u); }
 }
 async function load() {
@@ -656,9 +657,31 @@ $("#menu-dlg").addEventListener("click", async (e) => {
   const m = b.dataset.menu;
   if (m === "share-all") openShare(null);
   else if (m === "manual") openItem(null, {});
+  else if (m === "prices") checkPrices(true);
   else if (m === "install") openInstall();
   else if (m === "logout") await sb.auth.signOut();
 });
+
+/* ---------- Vérification des prix (à l'ouverture, et « Actualiser les prix ») ---------- */
+let checking = false;
+async function checkPrices(force) {
+  if (checking || !user || !navigator.onLine) { if (force && !navigator.onLine) toast("Il faut du réseau pour actualiser les prix"); return; }
+  checking = true; const drops = [], ups = []; let checked = 0;
+  if (force) toast("Vérification des prix…", null, 60000);
+  try {
+    for (let i = 0; i < (force ? 4 : 1); i++) {
+      const { data, error } = await sb.functions.invoke("achats-price-check", { body: { force: force && i === 0 } });
+      if (error || !data) break;
+      checked += data.checked;
+      for (const c of data.changed) (c.before != null && c.after < c.before ? drops : ups).push(c);
+      if (!data.remaining) break;
+    }
+  } catch {} finally { checking = false; }
+  if (checked) await load();
+  if (drops.length === 1) toast(`Baisse : ${drops[0].title.slice(0, 40)} passe à ${eur(drops[0].after)} (−${eur(Math.round((drops[0].before - drops[0].after) * 100) / 100)})`, null, 7000);
+  else if (drops.length > 1) toast(`${drops.length} prix ont baissé. Trie par « Plus grosse baisse » pour les voir.`, null, 7000);
+  else if (force) toast(checked ? `${checked} article${checked > 1 ? "s" : ""} vérifié${checked > 1 ? "s" : ""}${ups.length ? `, ${ups.length} prix en hausse` : ", pas de baisse"}.` : "Rien à vérifier : ajoute des liens à tes articles.");
+}
 
 /* ---------- Import de la sélection Black Friday ---------- */
 $("#import-bf").addEventListener("click", async (e) => {
