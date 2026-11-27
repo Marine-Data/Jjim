@@ -9,6 +9,8 @@ Listes d'achats sur téléphone : colle le lien d'un article vu en ligne, Jjim r
 - **Ajouter** : colle un lien (ou appuie sur « Coller ») puis « Ajouter ». Vérifie la fiche et choisis la catégorie.
 - **Depuis le navigateur (Android)** : installe l'app (voir ci-dessous). Ensuite, sur une page d'article, Partager → Jjim.
 - **Catégories** : « + Catégorie » dans la barre, ou « + Nouvelle catégorie… » dans la fiche. « Modifier » sur une catégorie pour la renommer ou la supprimer.
+- **Liste** : une ligne par article. Le rond à gauche compte l'article dans le budget ; un appui sur l'article ouvre sa fiche (Voir le site, Partager, Acheté, modifier, supprimer).
+- **Partager** : un article depuis sa fiche ; une catégorie avec « ⋯ » → « Partager cette liste » ; tout le profil depuis le menu du prénom en haut. Le lien montre la liste en lecture seule (sans notes ni budget), et chacun peut ajouter un article à son propre Jjim avec « ＋ ». « Arrêter le partage » coupe le lien.
 - **Acheté** : l'article passe dans l'onglet « Achetés » et sort du total.
 
 Certains sites (Decathlon, Leroy Merlin, parfois Amazon) bloquent la lecture automatique : Jjim devine alors le nom depuis l'adresse et il suffit d'ajouter le prix.

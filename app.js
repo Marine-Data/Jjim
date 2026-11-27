@@ -12,36 +12,56 @@ const eur = (n) => n == null ? "Prix ?" : Number(n).toLocaleString("fr-FR", { mi
 const num = (s) => { if (s == null) return null; const t = String(s).replace(/\s|€/g, "").replace(",", "."); if (!t) return null; const n = parseFloat(t); return isFinite(n) && n >= 0 ? Math.round(n * 100) / 100 : null; };
 const store = { get(k) { try { return localStorage.getItem(k); } catch { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch {} } };
 const safeUrl = (u) => { try { const x = new URL(u); return /^https?:$/.test(x.protocol) ? x.toString() : null; } catch { return null; } };
+const firstLink = (t) => (String(t || "").match(/https?:\/\/[^\s<>"']+/i) || [])[0] || null;
+const appUrl = location.origin + location.pathname;
 
 let user = null;
 let cats = [];       // achats_categories
 let items = [];      // achats_items
 let budget = null;
-let filter = store.get("jjim-filter") || "all";
-let view = "todo";
-let pendingShare = null;
-let loaded = false; // vrai après un chargement réussi : évite de proposer l'import sur une liste qui n'a pas pu être lue
+let filter = store.get("jjim-filter") || "all"; // "all" | "none" | "bought" | id de catégorie
+let pendingShare = null;   // lien reçu par le menu Partager d'Android
+let shareToken = null;     // jeton d'une liste partagée ouverte par lien
+let sharedData = null;
+let pendingCopy = null;    // article d'une liste partagée à copier après connexion
+let loaded = false;        // vrai après un chargement réussi
 
 /* ---------- Toast ---------- */
 let toastT;
 function toast(msg) { const t = $("#toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove("show"), 3200); }
 function fail(e, what = "Action impossible") { console.error(e); toast(`${what} : ${e?.message || "erreur réseau"}`); }
+function setMsg(sel, text, kind = "") { const m = $(sel); m.textContent = text; m.className = "msg " + kind; }
 
-/* ---------- Partage Android (share_target) ---------- */
-(function readShare() {
+/* ---------- Paramètres d'adresse : partage Android (url/text) ou liste partagée (s) ---------- */
+(function readParams() {
   const p = new URLSearchParams(location.search);
-  const raw = [p.get("url"), p.get("text"), p.get("title")].filter(Boolean).join(" ");
-  const m = raw.match(/https?:\/\/[^\s<>"']+/i);
-  if (m) pendingShare = m[0];
-  if (p.has("url") || p.has("text") || p.has("title")) history.replaceState(null, "", location.pathname);
+  pendingShare = firstLink([p.get("url"), p.get("text"), p.get("title")].filter(Boolean).join(" "));
+  if (/^[0-9a-f-]{36}$/i.test(p.get("s") || "")) shareToken = p.get("s");
+  if (p.has("url") || p.has("text") || p.has("title")) history.replaceState(null, "", location.pathname + (shareToken ? "?s=" + shareToken : ""));
 })();
+
+/* ---------- Envoyer un lien (menu Partager du téléphone, sinon copie) ---------- */
+async function sendLink({ title, text, url }) {
+  if (navigator.share) {
+    try { await navigator.share({ title, text, url }); return; }
+    catch (e) { if (e.name === "AbortError") return; }
+  }
+  try { await navigator.clipboard.writeText(url ? `${text ? text + "\n" : ""}${url}` : text); toast("Lien copié : colle-le dans un message"); }
+  catch { prompt("Copie ce lien :", url || text); }
+}
 
 /* ---------- Connexion par profil (prénom + code) ---------- */
 // Chaque profil est un compte Supabase dont l'adresse est fabriquée à partir du prénom (aucun e-mail envoyé).
-const slug = (name) => name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+const slug = (name) => name.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
 const profileEmail = (name) => `${slug(name)}@jjim.invalid`;
 let signUpMode = false;
-function showAuth() { $("#app").hidden = true; $("#auth").hidden = false; }
+function show(id) { for (const s of ["#auth", "#app", "#shared"]) $(s).hidden = s !== id; }
+function showAuth(fromShare = false) {
+  show("#auth");
+  $("#auth-back").hidden = !fromShare;
+  $("#auth-lede").textContent = fromShare ? "Connecte-toi (ou crée ton profil) pour ajouter cet article à ton Jjim."
+    : "Colle le lien d'un article vu en ligne : il s'ajoute à tes listes avec sa photo, son prix et le vendeur.";
+}
 $("#auth-switch").addEventListener("click", () => {
   signUpMode = !signUpMode;
   $("#auth-submit").textContent = signUpMode ? "Créer mon profil" : "Me connecter";
@@ -50,7 +70,7 @@ $("#auth-switch").addEventListener("click", () => {
   $("#auth-pass").previousElementSibling.textContent = signUpMode ? "Choisis ton code" : "Ton code";
   setMsg("#auth-msg", "");
 });
-function setMsg(sel, text, kind = "") { const m = $(sel); m.textContent = text; m.className = "msg " + kind; }
+$("#auth-back").addEventListener("click", () => { pendingCopy = null; show("#shared"); });
 $("#auth-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   const name = $("#auth-name").value.trim().replace(/\s+/g, " "), code = $("#auth-pass").value;
@@ -60,11 +80,7 @@ $("#auth-form").addEventListener("submit", async (e) => {
   try {
     if (signUpMode) {
       const { data, error } = await sb.functions.invoke("achats-profile", { body: { name, code } });
-      if (error) {
-        let msg = error.message;
-        try { msg = (await error.context.json()).error || msg; } catch {}
-        throw new Error(msg);
-      }
+      if (error) { let msg = error.message; try { msg = (await error.context.json()).error || msg; } catch {} throw new Error(msg); }
       if (!data?.ok) throw new Error(data?.error || "Création impossible");
     }
     const { error } = await sb.auth.signInWithPassword({ email: profileEmail(name), password: code });
@@ -76,23 +92,26 @@ $("#auth-form").addEventListener("submit", async (e) => {
     setMsg("#auth-msg", t, "err");
   } finally { btn.disabled = false; }
 });
-$("#logout").addEventListener("click", async () => { await sb.auth.signOut(); });
 
 sb.auth.onAuthStateChange((_ev, session) => {
   const u = session?.user ?? null;
-  if (u && u.id !== user?.id) { user = u; start(); }
-  else if (!u) { user = null; cats = []; items = []; showAuth(); }
+  if (u && u.id !== user?.id) { user = u; afterLogin(); }
+  else if (!u && user) { user = null; cats = []; items = []; loaded = false; shareToken ? show("#shared") : showAuth(); }
 });
+async function afterLogin() {
+  if (pendingCopy) { const it = pendingCopy; pendingCopy = null; await copyToMine(it); }
+  if (shareToken) { if (sharedData) renderShared(); return; }
+  start();
+}
 
 /* ---------- Données ---------- */
 async function start() {
-  $("#auth").hidden = true; $("#app").hidden = false;
-  const nm = user.user_metadata?.jjim_name;
-  $("#who").textContent = nm ? `Profil : ${nm}` : "";
+  show("#app");
+  $("#who").textContent = user.user_metadata?.jjim_name || "Profil";
   const cached = store.get("jjim-cache-" + user.id);
   if (cached) { try { ({ cats, items, budget } = JSON.parse(cached)); render(); } catch {} }
   await load();
-  if (pendingShare) { const u = pendingShare; pendingShare = null; $("#add-url").value = u; addFromUrl(u); }
+  if (pendingShare) { const u = pendingShare; pendingShare = null; addFromUrl(u); }
 }
 async function load() {
   const [c, i, s] = await Promise.all([
@@ -103,21 +122,33 @@ async function load() {
   if (c.error || i.error) { render(); return fail(c.error || i.error, "Tes articles n'ont pas pu être chargés, réessaie dans un instant"); }
   loaded = true;
   cats = c.data; items = i.data; budget = s.data?.budget ?? null;
-  if (filter !== "all" && filter !== "none" && !cats.some((x) => x.id === filter)) filter = "all";
+  if (!["all", "none", "bought"].includes(filter) && !cats.some((x) => x.id === filter)) filter = "all";
   render();
 }
 function cache() { if (user) store.set("jjim-cache-" + user.id, JSON.stringify({ cats, items, budget })); }
 
 /* ---------- Affichage ---------- */
+const initialOf = (t) => esc((t || "?").trim().charAt(0).toUpperCase());
+const thumbHtml = (it) => {
+  const img = safeUrl(it.image_url), ini = initialOf(it.title);
+  return `<div class="thumb" aria-hidden="true">${img ? `<img src="${esc(img)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" data-initial="${ini}">` : ini}</div>`;
+};
+const line2Html = (it) => {
+  const pct = it.old_price && it.price && Number(it.old_price) > Number(it.price) ? Math.round((1 - it.price / it.old_price) * 100) : 0;
+  return `<span class="line2"><span class="now">${eur(it.price == null ? null : Number(it.price))}${it.qty > 1 ? ` × ${it.qty}` : ""}</span>${pct ? `<span class="tag">−${pct} %</span>` : ""}${it.vendor ? `<span>${esc(it.vendor)}</span>` : ""}</span>`;
+};
+
 function render() {
   cache();
   renderChips();
-  const list = $("#lists");
-  const visible = items.filter((it) => (view === "bought") === it.bought);
-  const groups = [...cats.map((c) => ({ c, its: visible.filter((it) => it.category_id === c.id) })),
-    { c: null, its: visible.filter((it) => !it.category_id || !cats.some((c) => c.id === it.category_id)) }]
-    .filter((g) => filter === "all" ? g.its.length || (g.c && view === "todo") : filter === "none" ? !g.c : g.c?.id === filter);
-  list.innerHTML = groups.map(groupHtml).join("");
+  const bought = filter === "bought";
+  const visible = items.filter((it) => bought === !!it.bought);
+  let groups = [...cats.map((c) => ({ c, its: visible.filter((it) => it.category_id === c.id) })),
+    { c: null, its: visible.filter((it) => !it.category_id || !cats.some((c) => c.id === it.category_id)) }];
+  if (filter === "none") groups = groups.filter((g) => !g.c);
+  else if (filter !== "all" && !bought) groups = groups.filter((g) => g.c?.id === filter);
+  else groups = groups.filter((g) => g.its.length);
+  $("#lists").innerHTML = groups.map(groupHtml).join("") || (bought && items.length ? `<p class="empty">Aucun article acheté pour l'instant.</p>` : "");
   $("#empty").hidden = items.length > 0 || !loaded;
   $("#import-bf").hidden = items.length > 0 || cats.length > 0 || !loaded;
   renderTotal();
@@ -125,55 +156,44 @@ function render() {
 function renderChips() {
   const todo = items.filter((it) => !it.bought);
   const n = (id) => todo.filter((it) => id === "none" ? !it.category_id : it.category_id === id).length;
+  const nb = items.length - todo.length;
   const chip = (id, label, count) => `<button type="button" class="chip" data-filter="${esc(id)}" aria-pressed="${filter === id}">${esc(label)}<span class="n">${count}</span></button>`;
   $("#chips").innerHTML = chip("all", "Tout", todo.length) + cats.map((c) => chip(c.id, c.name, n(c.id))).join("")
     + (n("none") ? chip("none", "Sans catégorie", n("none")) : "")
-    + `<button type="button" class="chip add-cat" id="chip-new">+ Catégorie</button>`;
+    + (nb ? chip("bought", "Achetés", nb) : "")
+    + `<button type="button" class="chip add-cat" id="chip-new" aria-label="Nouvelle catégorie">+</button>`;
 }
 function groupHtml({ c, its }) {
   const chosen = its.filter((it) => it.chosen && !it.bought);
-  const sub = chosen.reduce((s, it) => s + (Number(it.price) || 0) * it.qty, 0);
+  const sub = Math.round(chosen.reduce((s, it) => s + (Number(it.price) || 0) * it.qty, 0) * 100) / 100;
   return `<section class="cat" aria-labelledby="h-${c ? c.id : "none"}">
     <div class="cat-head">
-      <div><h2 id="h-${c ? c.id : "none"}">${esc(c ? c.name : "Sans catégorie")}</h2>
-        ${c?.note ? `<p>${esc(c.note)}</p>` : ""}
-        <span class="sum">${its.length} article${its.length > 1 ? "s" : ""}${chosen.length ? ` · ${eur(Math.round(sub * 100) / 100)} sélectionné${chosen.length > 1 ? "s" : ""}` : ""}</span></div>
-      ${c ? `<button type="button" class="btn ghost small" data-editcat="${c.id}" aria-label="Modifier la catégorie ${esc(c.name)}">Modifier</button>` : ""}
+      <h2 id="h-${c ? c.id : "none"}">${esc(c ? c.name : "Sans catégorie")}</h2>
+      <span class="sum">${its.length}${chosen.length ? ` · ${eur(sub)}` : ""}</span>
+      ${c ? `<button type="button" class="btn icon" data-editcat="${c.id}" aria-label="Options de ${esc(c.name)} : partager, renommer">⋯</button>` : ""}
     </div>
-    <div class="items">${its.length ? its.map(itemHtml).join("") : `<p class="meta">Aucun article ${view === "bought" ? "acheté" : "pour l'instant"}.</p>`}</div>
+    <div class="list">${its.length ? its.map(rowHtml).join("") : `<p class="meta" style="padding:12px">Aucun article pour l'instant.</p>`}</div>
   </section>`;
 }
-function itemHtml(it) {
-  const pct = it.old_price && it.price && it.old_price > it.price ? Math.round((1 - it.price / it.old_price) * 100) : 0;
-  const url = safeUrl(it.url), img = safeUrl(it.image_url);
-  const initial = esc((it.title || "?").trim().charAt(0).toUpperCase());
-  return `<article class="item${it.chosen && !it.bought ? " on" : ""}${it.bought ? " bought" : ""}" data-id="${it.id}">
-    <div class="thumb" aria-hidden="true">${img ? `<img src="${esc(img)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" data-initial="${initial}">` : initial}</div>
-    <div class="info">
-      <h3>${esc(it.title)}</h3>
-      <div class="price"><span class="now">${eur(it.price == null ? null : Number(it.price))}</span>${it.qty > 1 ? `<span class="meta">× ${it.qty}</span>` : ""}${pct ? `<span class="tag">−${pct} %</span><span class="was">${eur(Number(it.old_price))}</span>` : ""}</div>
-      <div class="meta">${esc(it.vendor || "")}</div>
-      ${it.note ? `<p class="note">${esc(it.note)}</p>` : ""}
-    </div>
-    <div class="acts">
-      ${it.bought ? "" : `<button type="button" class="btn ghost toggle" data-act="chosen" aria-pressed="${it.chosen}">${it.chosen ? "✓ Dans mon budget" : "Ajouter au budget"}</button>`}
-      ${url ? `<a class="btn ghost" href="${esc(url)}" target="_blank" rel="noopener noreferrer">Voir le site</a>` : ""}
-      <button type="button" class="btn ghost" data-act="edit">Modifier</button>
-      <button type="button" class="btn ghost" data-act="bought">${it.bought ? "Remettre à acheter" : "Acheté"}</button>
-    </div>
-  </article>`;
+function rowHtml(it) {
+  const on = it.chosen && !it.bought;
+  return `<div class="row${on ? " on" : ""}${it.bought ? " bought" : ""}" data-id="${it.id}">
+    ${it.bought ? `<span aria-hidden="true"></span>` : `<button type="button" class="tick" data-act="chosen" aria-pressed="${on}" aria-label="${on ? "Retirer du budget" : "Compter dans le budget"} : ${esc(it.title)}"><span>✓</span></button>`}
+    ${thumbHtml(it)}
+    <button type="button" class="open" data-act="open"><h3>${esc(it.title)}</h3>${line2Html(it)}</button>
+  </div>`;
 }
 function renderTotal() {
   const sel = items.filter((it) => it.chosen && !it.bought);
   const total = Math.round(sel.reduce((s, it) => s + (Number(it.price) || 0) * it.qty, 0) * 100) / 100;
   const unknown = sel.some((it) => it.price == null);
   $("#total").textContent = eur(total) + (unknown ? " +" : "");
-  $("#count").textContent = sel.length ? `${sel.length} article${sel.length > 1 ? "s" : ""}${unknown ? ", prix manquant" : ""}` : "Rien de sélectionné";
+  $("#count").textContent = sel.length ? `Total · ${sel.length} article${sel.length > 1 ? "s" : ""}` : "Total";
   const bIn = $("#budget");
   if (document.activeElement !== bIn) bIn.value = budget != null ? String(budget).replace(".", ",") : "";
   const left = $("#left");
-  if (budget > 0) { const d = Math.round((budget - total) * 100) / 100; left.className = "sub " + (d >= 0 ? "ok" : "over"); left.textContent = d >= 0 ? `Il reste ${eur(d)}` : `Dépassement de ${eur(-d)}`; }
-  else { left.className = "sub"; left.textContent = ""; }
+  if (budget > 0) { const d = Math.round((budget - total) * 100) / 100; left.className = "left " + (d >= 0 ? "ok" : "over"); left.textContent = d >= 0 ? `Reste ${eur(d)}` : `${eur(-d)} de trop`; }
+  else { left.className = "left"; left.textContent = ""; }
 }
 // Image cassée → initiale
 document.addEventListener("error", (e) => { const img = e.target; if (img.tagName === "IMG" && img.dataset.initial) img.replaceWith(document.createTextNode(img.dataset.initial)); }, true);
@@ -184,20 +204,19 @@ $("#chips").addEventListener("click", (e) => {
   const b = e.target.closest("[data-filter]"); if (!b) return;
   filter = b.dataset.filter; store.set("jjim-filter", filter); render();
 });
-document.querySelectorAll(".seg").forEach((b) => b.addEventListener("click", () => {
-  view = b.dataset.view; document.querySelectorAll(".seg").forEach((x) => x.setAttribute("aria-pressed", x === b)); render();
-}));
 $("#lists").addEventListener("click", async (e) => {
   const ec = e.target.closest("[data-editcat]"); if (ec) return openCat(cats.find((c) => c.id === ec.dataset.editcat));
   const b = e.target.closest("[data-act]"); if (!b) return;
-  const it = items.find((x) => x.id === b.closest(".item").dataset.id); if (!it) return;
-  if (b.dataset.act === "edit") return openItem(it);
-  const field = b.dataset.act, val = !it[field];
-  it[field] = val; render();
-  const { error } = await sb.from("achats_items").update({ [field]: val }).eq("id", it.id);
-  if (error) { it[field] = !val; render(); fail(error, "Modification non enregistrée"); }
-  else if (field === "bought") toast(val ? "Marqué comme acheté" : "Remis dans la liste");
+  const it = items.find((x) => x.id === b.closest(".row").dataset.id); if (!it) return;
+  if (b.dataset.act === "open") return openItem(it);
+  setField(it, "chosen", !it.chosen);
 });
+async function setField(it, field, val) {
+  const old = it[field]; it[field] = val; render();
+  const { error } = await sb.from("achats_items").update({ [field]: val }).eq("id", it.id);
+  if (error) { it[field] = old; render(); fail(error, "Modification non enregistrée"); return false; }
+  return true;
+}
 
 let budgetT;
 $("#budget").addEventListener("input", (e) => {
@@ -209,23 +228,16 @@ $("#budget").addEventListener("input", (e) => {
   }, 700);
 });
 
-/* ---------- Ajout par lien ---------- */
-if (navigator.clipboard?.readText) {
-  $("#paste").hidden = false;
-  $("#paste").addEventListener("click", async () => {
-    try { const t = await navigator.clipboard.readText(); const m = t.match(/https?:\/\/[^\s<>"']+/i); if (m) { $("#add-url").value = m[0]; addFromUrl(m[0]); } else toast("Pas de lien dans le presse-papiers"); }
-    catch { toast("Autorise l'accès au presse-papiers, ou colle le lien dans le champ."); }
-  });
-}
-$("#add-form").addEventListener("submit", (e) => {
+/* ---------- Ajout : lien collé, sinon presse-papiers, sinon fiche vide ---------- */
+$("#add-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   const raw = $("#add-url").value.trim();
-  const m = raw.match(/https?:\/\/[^\s<>"']+/i) || (raw && !/\s/.test(raw) && raw.includes(".") ? ["https://" + raw] : null);
-  if (!m) { toast("Colle un lien qui commence par https://"); $("#add-url").focus(); return; }
-  addFromUrl(m[0]);
+  let link = firstLink(raw) || (raw && !/\s/.test(raw) && raw.includes(".") ? "https://" + raw : null);
+  if (!raw && navigator.clipboard?.readText) { try { link = firstLink(await navigator.clipboard.readText()); } catch {} }
+  if (link) return addFromUrl(link);
+  if (raw) { toast("Colle un lien qui commence par https://"); $("#add-url").focus(); return; }
+  openItem(null, {});
 });
-$("#add-manual").addEventListener("click", () => openItem(null, {}));
-
 async function addFromUrl(url) {
   const go = $("#add-go"); go.disabled = true; go.textContent = "Lecture…";
   let data = { url };
@@ -233,10 +245,8 @@ async function addFromUrl(url) {
     const { data: d, error } = await sb.functions.invoke("achats-extract", { body: { url } });
     if (error) throw error;
     data = { ...d, url: d.url || url };
-  } catch (e) {
-    console.warn(e);
-    data.partial = true; data.reason = "lecture du lien impossible";
-  } finally { go.disabled = false; go.textContent = "Ajouter"; }
+  } catch (e) { console.warn(e); data.partial = true; data.reason = "lecture du lien impossible"; }
+  finally { go.disabled = false; go.textContent = "Ajouter"; }
   $("#add-url").value = "";
   openItem(null, data);
 }
@@ -246,7 +256,7 @@ const dlg = $("#item-dlg");
 let editing = null;
 function fillCatSelect(selected) {
   const s = $("#f-cat");
-  s.innerHTML = `<option value="">Sans catégorie</option>` + cats.map((c) => `<option value="${c.id}">${esc(c.name)}</option>`).join("") + `<option value="__new">+ Nouvelle catégorie…</option>`;
+  s.innerHTML = `<option value="">Sans catégorie</option>` + cats.map((c) => `<option value="${c.id}">${esc(c.name)}</option>`).join("") + `<option value="__new">+ Nouvelle…</option>`;
   s.value = selected && (selected === "__new" || cats.some((c) => c.id === selected)) ? selected : "";
   $("#f-newcat-wrap").hidden = s.value !== "__new";
 }
@@ -260,7 +270,7 @@ $("#f-img").addEventListener("change", (e) => setPreview(e.target.value));
 function openItem(it, prefill = {}) {
   editing = it;
   const d = it || prefill;
-  $("#item-title-h").textContent = it ? "Modifier l'article" : "Nouvel article";
+  $("#item-title-h").textContent = it ? "Article" : "Nouvel article";
   $("#f-title").value = d.title || "";
   $("#f-price").value = d.price != null ? String(d.price).replace(".", ",") : "";
   $("#f-old").value = d.old_price != null ? String(d.old_price).replace(".", ",") : "";
@@ -271,19 +281,37 @@ function openItem(it, prefill = {}) {
   $("#f-note").value = d.note || "";
   $("#f-chosen").checked = it ? it.chosen : true;
   $("#f-newcat").value = "";
-  const defCat = it ? it.category_id : (filter !== "all" && filter !== "none" ? filter : store.get("jjim-lastcat"));
+  const defCat = it ? it.category_id : (cats.some((c) => c.id === filter) ? filter : store.get("jjim-lastcat"));
   fillCatSelect(cats.length ? defCat : "__new");
   setPreview(d.image_url);
   $("#item-delete").hidden = !it;
+  $("#item-quick").hidden = !it;
+  if (it) {
+    const url = safeUrl(it.url);
+    $("#q-open").hidden = !url; if (url) $("#q-open").href = url;
+    $("#q-bought").textContent = it.bought ? "Pas acheté" : "Acheté";
+  }
+  $(".more").open = !!(it && it.note);
   if (!it && prefill.url) {
     if (prefill.partial) setMsg("#item-status", `Infos incomplètes (${prefill.reason || "site peu bavard"}) : vérifie le nom et ajoute le prix.`, "err");
-    else setMsg("#item-status", "Infos récupérées. Vérifie et choisis la catégorie.", "ok");
+    else setMsg("#item-status", "Infos récupérées. Choisis la catégorie et enregistre.", "ok");
   } else setMsg("#item-status", "");
   dlg.showModal();
-  (!$("#f-title").value ? $("#f-title") : !$("#f-price").value ? $("#f-price") : $("#f-cat")).focus();
+  if (!it) (!$("#f-title").value ? $("#f-title") : !$("#f-price").value ? $("#f-price") : $("#f-cat")).focus();
 }
-dlg.addEventListener("click", (e) => { if (e.target === dlg || e.target.closest("[data-close]")) dlg.close(); });
-$("#cat-dlg").addEventListener("click", (e) => { if (e.target.id === "cat-dlg" || e.target.closest("[data-close]")) $("#cat-dlg").close(); });
+for (const d of document.querySelectorAll("dialog")) d.addEventListener("click", (e) => { if (e.target === d || e.target.closest("[data-close]")) d.close(); });
+
+$("#q-share").addEventListener("click", () => shareItem(editing));
+$("#q-bought").addEventListener("click", async () => {
+  const it = editing; if (!it) return;
+  if (await setField(it, "bought", !it.bought)) { dlg.close(); toast(it.bought ? "Rangé dans « Achetés »" : "Remis dans la liste"); }
+});
+function shareItem(it) {
+  if (!it) return;
+  const price = it.price != null ? eur(Number(it.price)) : "";
+  const text = [it.title, [price, it.vendor && `chez ${it.vendor}`].filter(Boolean).join(" ")].filter(Boolean).join(" : ");
+  sendLink({ title: it.title, text, url: safeUrl(it.url) || "" });
+}
 
 $("#item-form").addEventListener("submit", async (e) => {
   e.preventDefault();
@@ -333,11 +361,12 @@ $("#item-delete").addEventListener("click", async () => {
 let editingCat = null;
 function openCat(c) {
   editingCat = c;
-  $("#cat-h").textContent = c ? "Modifier la catégorie" : "Nouvelle catégorie";
+  $("#cat-h").textContent = c ? c.name : "Nouvelle catégorie";
   $("#c-name").value = c?.name || ""; $("#c-note").value = c?.note || "";
-  $("#cat-delete").hidden = !c; setMsg("#cat-msg", "");
-  $("#cat-dlg").showModal(); $("#c-name").focus();
+  $("#cat-delete").hidden = !c; $("#cat-share").hidden = !c; setMsg("#cat-msg", "");
+  $("#cat-dlg").showModal(); if (!c) $("#c-name").focus();
 }
+$("#cat-share").addEventListener("click", () => { const c = editingCat; $("#cat-dlg").close(); openShare(c); });
 $("#cat-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   const name = $("#c-name").value.trim(), note = $("#c-note").value.trim() || null;
@@ -361,6 +390,94 @@ $("#cat-delete").addEventListener("click", async () => {
   $("#cat-dlg").close(); render();
 });
 
+/* ---------- Partager une liste (une catégorie, ou tout le profil) ---------- */
+let shareCat = null, shareRow = null;
+async function openShare(cat) {
+  shareCat = cat; shareRow = null;
+  let q = sb.from("achats_shares").select("token");
+  q = cat ? q.eq("category_id", cat.id) : q.is("category_id", null);
+  let { data, error } = await q.maybeSingle();
+  if (!error && !data) ({ data, error } = await sb.from("achats_shares").insert({ category_id: cat ? cat.id : null }).select("token").single());
+  if (error) return fail(error, "Partage impossible");
+  shareRow = data;
+  $("#share-h").textContent = cat ? `Partager « ${cat.name} »` : "Partager toutes mes listes";
+  $("#share-url").value = `${appUrl}?s=${data.token}`;
+  $("#share-dlg").showModal();
+}
+$("#share-send").addEventListener("click", () => {
+  const who = user.user_metadata?.jjim_name || "moi";
+  sendLink({ title: "Jjim", text: shareCat ? `La liste « ${shareCat.name} » de ${who} sur Jjim` : `Les listes de ${who} sur Jjim`, url: $("#share-url").value });
+});
+$("#share-copy").addEventListener("click", async () => {
+  try { await navigator.clipboard.writeText($("#share-url").value); toast("Lien copié"); }
+  catch { $("#share-url").select(); toast("Sélectionne le lien et copie-le"); }
+});
+$("#share-stop").addEventListener("click", async () => {
+  if (!shareRow || !confirm("Arrêter le partage ? Le lien ne marchera plus.")) return;
+  const { error } = await sb.from("achats_shares").delete().eq("token", shareRow.token);
+  if (error) return fail(error, "Impossible d'arrêter le partage");
+  $("#share-dlg").close(); toast("Partage arrêté : l'ancien lien ne marche plus");
+});
+
+/* ---------- Ouvrir une liste partagée ---------- */
+async function openShared() {
+  show("#shared");
+  $("#shared-list").innerHTML = `<p class="meta" style="padding:12px">Chargement…</p>`;
+  const { data, error } = await sb.rpc("achats_shared", { p_token: shareToken });
+  if (error || !data) {
+    $("#shared-h").textContent = "Lien expiré";
+    $("#shared-sub").textContent = "Cette liste n'est plus partagée.";
+    $("#shared-list").innerHTML = "";
+    return;
+  }
+  sharedData = data; renderShared();
+}
+function renderShared() {
+  const d = sharedData; if (!d) return;
+  show("#shared");
+  document.title = `Jjim · ${d.category || "listes"} de ${d.owner}`;
+  $("#shared-h").textContent = d.category ? `${d.category}` : `Les listes de ${d.owner}`;
+  $("#shared-sub").textContent = d.category ? `Liste de ${d.owner} · ${d.items.length} article${d.items.length > 1 ? "s" : ""}` : `${d.items.length} article${d.items.length > 1 ? "s" : ""}`;
+  $("#shared-open").textContent = user ? "Mon Jjim" : "Créer mon Jjim";
+  const byCat = d.categories.map((c) => ({ c, its: d.items.filter((it) => it.category_id === c.id) }));
+  const rest = d.items.filter((it) => !d.categories.some((c) => c.id === it.category_id));
+  if (rest.length) byCat.push({ c: { name: "Autres" }, its: rest });
+  $("#shared-list").innerHTML = byCat.filter((g) => g.its.length).map((g) => `
+    <section class="cat">${d.category ? "" : `<div class="cat-head"><h2>${esc(g.c.name)}</h2><span class="sum">${g.its.length}</span></div>`}
+      <div class="list">${g.its.map((it) => {
+        const url = safeUrl(it.url);
+        return `<div class="row shared" data-sid="${it.id}">${thumbHtml(it)}
+          ${url ? `<a class="open" href="${esc(url)}" target="_blank" rel="noopener noreferrer"><h3>${esc(it.title)}</h3>${line2Html(it)}</a>` : `<div class="open"><h3>${esc(it.title)}</h3>${line2Html(it)}</div>`}
+          <button type="button" class="btn icon" data-copy="${it.id}" aria-label="Ajouter « ${esc(it.title)} » à mon Jjim">＋</button></div>`;
+      }).join("")}</div></section>`).join("") || `<p class="empty">Cette liste est vide pour l'instant.</p>`;
+}
+$("#shared-list").addEventListener("click", async (e) => {
+  const b = e.target.closest("[data-copy]"); if (!b) return;
+  const it = sharedData.items.find((x) => x.id === b.dataset.copy); if (!it) return;
+  if (!user) { pendingCopy = it; showAuth(true); return; }
+  b.disabled = true; await copyToMine(it); b.disabled = false;
+});
+async function copyToMine(it) {
+  const { error } = await sb.from("achats_items").insert({
+    title: it.title, price: it.price, old_price: it.old_price, url: it.url, image_url: it.image_url, vendor: it.vendor,
+    qty: it.qty || 1, chosen: false, note: `Vu dans la liste de ${sharedData?.owner || "quelqu'un"}`,
+  });
+  if (error) return fail(error, "Ajout impossible");
+  loaded = false; toast("Ajouté à ton Jjim (Sans catégorie)");
+}
+
+/* ---------- Menu du profil ---------- */
+$("#menu-btn").addEventListener("click", () => $("#menu-dlg").showModal());
+$("#menu-dlg").addEventListener("click", async (e) => {
+  const b = e.target.closest("[data-menu]"); if (!b) return;
+  $("#menu-dlg").close();
+  const m = b.dataset.menu;
+  if (m === "share-all") openShare(null);
+  else if (m === "manual") openItem(null, {});
+  else if (m === "install") openInstall();
+  else if (m === "logout") await sb.auth.signOut();
+});
+
 /* ---------- Import de la sélection Black Friday ---------- */
 $("#import-bf").addEventListener("click", async (e) => {
   const b = e.currentTarget; b.disabled = true; b.textContent = "Import en cours…";
@@ -381,24 +498,28 @@ $("#import-bf").addEventListener("click", async (e) => {
 const standalone = () => matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
 let installEvt = null;
 function renderInstall() {
-  const hide = standalone() || store.get("jjim-install-hidden") === "1";
-  $("#install").hidden = hide;
-  $("#install-show").hidden = standalone() || !hide;
-  $("#install-go").hidden = !installEvt;
+  $("#install").hidden = standalone() || store.get("jjim-install-hidden") === "1";
+  $("#install-prompt").hidden = !installEvt;
+  $("[data-menu=install]").hidden = standalone();
 }
+function openInstall() { renderInstall(); $("#install-dlg").showModal(); }
 addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); installEvt = e; renderInstall(); });
 addEventListener("appinstalled", () => { installEvt = null; toast("Jjim est installé sur ton téléphone"); renderInstall(); });
-$("#install-go").addEventListener("click", async () => {
+$("#install-go").addEventListener("click", openInstall);
+$("#install-prompt").addEventListener("click", async () => {
   if (!installEvt) return;
-  installEvt.prompt();
-  await installEvt.userChoice.catch(() => {});
-  installEvt = null; renderInstall();
+  installEvt.prompt(); await installEvt.userChoice.catch(() => {});
+  installEvt = null; $("#install-dlg").close(); renderInstall();
 });
-$("#install-later").addEventListener("click", () => { store.set("jjim-install-hidden", "1"); renderInstall(); toast("Le bouton « Installer » en haut réaffiche les étapes."); });
-$("#install-show").addEventListener("click", () => { store.set("jjim-install-hidden", "0"); renderInstall(); $("#install-steps").open = true; $("#install").scrollIntoView({ block: "nearest" }); });
+$("#install-later").addEventListener("click", () => { store.set("jjim-install-hidden", "1"); renderInstall(); toast("Les étapes restent dans le menu du profil."); });
 renderInstall();
 
 /* ---------- Démarrage ---------- */
-sb.auth.getSession().then(({ data }) => { if (!data.session) showAuth(); });
+if (shareToken) openShared();
+sb.auth.getSession().then(({ data }) => { if (!data.session && !shareToken) showAuth(); });
+$("#shared-open").addEventListener("click", (e) => {
+  e.preventDefault(); shareToken = null; history.replaceState(null, "", location.pathname);
+  user ? start() : showAuth();
+});
 if ("serviceWorker" in navigator) addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
 })();

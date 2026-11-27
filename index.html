@@ -23,97 +23,100 @@
   <div class="auth-card">
     <p class="eyebrow">Listes d'achats</p>
     <h1>Jjim</h1>
-    <p class="lede">Colle le lien d'un article vu en ligne : il s'ajoute à tes listes avec sa photo, son prix et le vendeur.</p>
+    <p class="lede" id="auth-lede">Colle le lien d'un article vu en ligne : il s'ajoute à tes listes avec sa photo, son prix et le vendeur.</p>
     <form id="auth-form" novalidate>
       <label for="auth-name">Ton prénom ou pseudo</label>
       <input id="auth-name" type="text" autocomplete="username" required minlength="2" maxlength="30" autocapitalize="words" spellcheck="false">
       <label for="auth-pass">Ton code</label>
       <input id="auth-pass" type="password" autocomplete="current-password" required minlength="6" maxlength="72">
-      <p class="field-hint" id="auth-hint">Au moins 6 caractères (chiffres, lettres…). Garde-le bien : il sert à retrouver tes articles sur n'importe quel téléphone.</p>
+      <p class="field-hint">Au moins 6 caractères. Il sert à retrouver tes articles sur n'importe quel téléphone.</p>
       <p id="auth-msg" class="msg" role="status" aria-live="polite"></p>
       <button type="submit" class="btn primary" id="auth-submit">Me connecter</button>
       <button type="button" class="btn link" id="auth-switch">Nouveau ? Créer mon profil</button>
+      <button type="button" class="btn link" id="auth-back" hidden>Revenir à la liste partagée</button>
     </form>
   </div>
 </section>
 
-<!-- Application -->
-<div id="app" hidden>
+<!-- Liste partagée (lecture seule, sans connexion) -->
+<section id="shared" class="page" hidden>
   <header class="top">
     <div class="top-row">
-      <div><h1>Jjim</h1><p class="who" id="who"></p></div>
-      <div class="top-acts">
-        <button class="btn ghost small" id="install-show" type="button" hidden>Installer</button>
-        <button class="btn ghost small" id="logout" type="button">Changer de profil</button>
-      </div>
+      <a class="brand" href="./">Jjim</a>
+      <a class="btn ghost small" href="./" id="shared-open">Ouvrir mon Jjim</a>
+    </div>
+    <h1 class="shared-h" id="shared-h">Liste partagée</h1>
+    <p class="meta" id="shared-sub"></p>
+  </header>
+  <div id="shared-list"></div>
+</section>
+
+<!-- Application -->
+<div id="app" class="page" hidden>
+  <header class="top">
+    <div class="top-row">
+      <span class="brand">Jjim</span>
+      <button class="btn ghost small" id="menu-btn" type="button" aria-haspopup="dialog"><span id="who">Profil</span> ▾</button>
     </div>
     <form id="add-form" class="add" novalidate>
-      <label for="add-url" class="add-label">Colle le lien d'un article</label>
-      <div class="add-row">
-        <input id="add-url" type="url" inputmode="url" placeholder="https://…" autocomplete="off" enterkeyhint="go">
-        <button type="button" class="btn ghost" id="paste" hidden>Coller</button>
-        <button type="submit" class="btn primary" id="add-go">Ajouter</button>
-      </div>
-      <p class="hint"><button type="button" class="btn link inline" id="add-manual">Ajouter sans lien</button></p>
+      <label for="add-url" class="sr">Lien d'un article</label>
+      <input id="add-url" type="url" inputmode="url" placeholder="Colle le lien d'un article" autocomplete="off" enterkeyhint="go">
+      <button type="submit" class="btn primary" id="add-go">Ajouter</button>
     </form>
+    <div id="install" class="install" hidden>
+      <span>Installe Jjim sur ton téléphone.</span>
+      <button type="button" class="btn link" id="install-go">Comment ?</button>
+      <button type="button" class="btn icon" id="install-later" aria-label="Masquer">✕</button>
+    </div>
   </header>
 
-  <section id="install" class="install" aria-labelledby="install-h" hidden>
-    <h2 id="install-h">Installer Jjim sur ton téléphone</h2>
-    <p>Jjim s'ouvre alors comme une vraie appli, et tu peux lui partager un article depuis n'importe quel site.</p>
-    <button type="button" class="btn primary" id="install-go" hidden>Installer l'app</button>
-    <details id="install-steps">
-      <summary>Les étapes avec Chrome sur Android</summary>
-      <ol>
-        <li>Ouvre <strong>marine-data.github.io/Jjim</strong> dans <strong>Chrome</strong> et connecte-toi.</li>
-        <li>Appuie sur le menu <strong>⋮</strong> en haut à droite.</li>
-        <li>Choisis <strong>« Ajouter à l'écran d'accueil »</strong>, puis <strong>« Installer »</strong> (selon la version : « Installer l'application »).</li>
-        <li>Confirme avec <strong>« Installer »</strong> : l'icône Jjim apparaît sur ton écran d'accueil et dans tes applis.</li>
-        <li>Pour ajouter un article : sur sa page, appuie sur <strong>⋮ puis Partager</strong> (ou l'icône de partage), et choisis <strong>Jjim</strong>. La fiche se remplit toute seule.</li>
-      </ol>
-      <p class="meta">Si Jjim n'apparaît pas dans le menu Partager, ouvre l'appli Jjim une fois depuis son icône, puis réessaie. Tu peux aussi copier le lien et appuyer sur « Coller » dans Jjim.</p>
-    </details>
-    <button type="button" class="btn link" id="install-later">Masquer</button>
-  </section>
-
   <nav class="chips" id="chips" aria-label="Catégories"></nav>
-
-  <div class="view-toggle" role="group" aria-label="Afficher">
-    <button type="button" class="seg" data-view="todo" aria-pressed="true">À acheter</button>
-    <button type="button" class="seg" data-view="bought" aria-pressed="false">Achetés</button>
-  </div>
 
   <main id="main" tabindex="-1">
     <div id="lists"></div>
     <div id="empty" class="empty" hidden>
       <h2>Ta liste est vide</h2>
-      <p>Colle un lien en haut, ou partage une page d'article vers « Jjim » depuis ton navigateur une fois l'app installée.</p>
+      <p>Colle un lien en haut, ou partage une page d'article vers Jjim depuis Chrome.</p>
       <button type="button" class="btn ghost" id="import-bf">Reprendre ma sélection Black Friday</button>
     </div>
   </main>
 
   <footer class="bar" aria-label="Budget">
     <div class="bar-in">
-      <div class="tot">
-        <span class="lbl">Total sélectionné</span>
-        <strong id="total" class="amount">0 €</strong>
-        <span id="count" class="sub"></span>
-      </div>
+      <div class="tot"><span class="lbl" id="count">Total</span><strong id="total" class="amount">0 €</strong></div>
       <div class="bud">
-        <label for="budget" class="lbl">Mon budget</label>
+        <label for="budget" class="lbl">Budget</label>
         <input id="budget" type="text" inputmode="decimal" placeholder="—" autocomplete="off">
-        <span id="left" class="sub"></span>
       </div>
+      <span id="left" class="left"></span>
     </div>
   </footer>
 </div>
 
+<!-- Menu du profil -->
+<dialog id="menu-dlg" class="sheet" aria-labelledby="menu-h">
+  <div class="sheet-in">
+    <div class="dlg-head"><h2 id="menu-h">Profil</h2><button type="button" class="btn ghost small" data-close>Fermer</button></div>
+    <div class="menu">
+      <button type="button" class="btn ghost" data-menu="share-all">Partager toutes mes listes</button>
+      <button type="button" class="btn ghost" data-menu="manual">Ajouter un article sans lien</button>
+      <button type="button" class="btn ghost" data-menu="install">Installer l'app sur le téléphone</button>
+      <button type="button" class="btn ghost danger" data-menu="logout">Changer de profil</button>
+    </div>
+  </div>
+</dialog>
+
 <!-- Fiche article -->
-<dialog id="item-dlg" aria-labelledby="item-title-h">
-  <form method="dialog" id="item-form" novalidate>
+<dialog id="item-dlg" class="sheet" aria-labelledby="item-title-h">
+  <form method="dialog" id="item-form" class="sheet-in" novalidate>
     <div class="dlg-head">
       <h2 id="item-title-h">Nouvel article</h2>
-      <button type="button" class="btn ghost small" data-close aria-label="Fermer">Fermer</button>
+      <button type="button" class="btn ghost small" data-close>Fermer</button>
+    </div>
+    <div class="quick" id="item-quick" hidden>
+      <a class="btn ghost" id="q-open" href="#" target="_blank" rel="noopener noreferrer">Voir le site</a>
+      <button type="button" class="btn ghost" id="q-share">Partager</button>
+      <button type="button" class="btn ghost" id="q-bought">Acheté</button>
     </div>
     <p id="item-status" class="msg" role="status" aria-live="polite"></p>
     <div class="preview" id="item-preview" hidden><img id="item-img" alt="" referrerpolicy="no-referrer"></div>
@@ -121,25 +124,24 @@
     <textarea id="f-title" rows="2" required maxlength="300"></textarea>
     <div class="two">
       <div><label for="f-price">Prix (€)</label><input id="f-price" type="text" inputmode="decimal"></div>
-      <div><label for="f-old">Prix barré (€)</label><input id="f-old" type="text" inputmode="decimal"></div>
+      <div><label for="f-cat">Catégorie</label><select id="f-cat"></select></div>
     </div>
-    <div class="two">
-      <div><label for="f-vendor">Vendeur</label><input id="f-vendor" type="text" maxlength="60"></div>
-      <div><label for="f-qty">Quantité</label><input id="f-qty" type="number" min="1" max="99" value="1" inputmode="numeric"></div>
-    </div>
-    <label for="f-cat">Catégorie</label>
-    <select id="f-cat"></select>
     <div id="f-newcat-wrap" hidden>
       <label for="f-newcat">Nom de la nouvelle catégorie</label>
       <input id="f-newcat" type="text" maxlength="60">
     </div>
-    <label for="f-url">Lien</label>
-    <input id="f-url" type="url" inputmode="url">
-    <label for="f-img">Lien de la photo (facultatif)</label>
-    <input id="f-img" type="url" inputmode="url">
-    <label for="f-note">Note</label>
-    <textarea id="f-note" rows="3" maxlength="2000"></textarea>
     <label class="check-row"><input type="checkbox" id="f-chosen"> Compter dans mon budget</label>
+    <details class="more">
+      <summary>Plus de détails</summary>
+      <div class="two">
+        <div><label for="f-old">Prix barré (€)</label><input id="f-old" type="text" inputmode="decimal"></div>
+        <div><label for="f-qty">Quantité</label><input id="f-qty" type="number" min="1" max="99" value="1" inputmode="numeric"></div>
+      </div>
+      <label for="f-vendor">Vendeur</label><input id="f-vendor" type="text" maxlength="60">
+      <label for="f-url">Lien</label><input id="f-url" type="url" inputmode="url">
+      <label for="f-img">Lien de la photo</label><input id="f-img" type="url" inputmode="url">
+      <label for="f-note">Note</label><textarea id="f-note" rows="3" maxlength="2000"></textarea>
+    </details>
     <div class="dlg-actions">
       <button type="button" class="btn danger ghost" id="item-delete" hidden>Supprimer</button>
       <button type="submit" class="btn primary" id="item-save">Enregistrer</button>
@@ -148,12 +150,13 @@
 </dialog>
 
 <!-- Catégorie -->
-<dialog id="cat-dlg" aria-labelledby="cat-h">
-  <form method="dialog" id="cat-form" novalidate>
+<dialog id="cat-dlg" class="sheet" aria-labelledby="cat-h">
+  <form method="dialog" id="cat-form" class="sheet-in" novalidate>
     <div class="dlg-head">
       <h2 id="cat-h">Catégorie</h2>
-      <button type="button" class="btn ghost small" data-close aria-label="Fermer">Fermer</button>
+      <button type="button" class="btn ghost small" data-close>Fermer</button>
     </div>
+    <button type="button" class="btn ghost wide" id="cat-share" hidden>Partager cette liste</button>
     <label for="c-name">Nom</label>
     <input id="c-name" type="text" required maxlength="60">
     <label for="c-note">Description (facultatif)</label>
@@ -164,6 +167,36 @@
       <button type="submit" class="btn primary">Enregistrer</button>
     </div>
   </form>
+</dialog>
+
+<!-- Partage d'une liste -->
+<dialog id="share-dlg" class="sheet" aria-labelledby="share-h">
+  <div class="sheet-in">
+    <div class="dlg-head"><h2 id="share-h">Partager</h2><button type="button" class="btn ghost small" data-close>Fermer</button></div>
+    <p id="share-txt">Toute personne qui a ce lien voit la liste (sans tes notes ni ton budget), et peut ajouter un article à son propre Jjim.</p>
+    <label for="share-url">Lien</label>
+    <input id="share-url" type="text" readonly>
+    <div class="dlg-actions">
+      <button type="button" class="btn danger ghost" id="share-stop">Arrêter le partage</button>
+      <button type="button" class="btn ghost" id="share-copy">Copier</button>
+      <button type="button" class="btn primary" id="share-send">Envoyer</button>
+    </div>
+  </div>
+</dialog>
+
+<!-- Installation -->
+<dialog id="install-dlg" class="sheet" aria-labelledby="install-h">
+  <div class="sheet-in">
+    <div class="dlg-head"><h2 id="install-h">Installer Jjim</h2><button type="button" class="btn ghost small" data-close>Fermer</button></div>
+    <button type="button" class="btn primary wide" id="install-prompt" hidden>Installer maintenant</button>
+    <ol class="steps">
+      <li>Ouvre <strong>marine-data.github.io/Jjim</strong> dans <strong>Chrome</strong>.</li>
+      <li>Appuie sur <strong>⋮</strong> en haut à droite.</li>
+      <li>Choisis <strong>« Ajouter à l'écran d'accueil »</strong> puis <strong>« Installer »</strong>.</li>
+      <li>Ensuite, sur la page d'un article : <strong>⋮ → Partager → Jjim</strong>. La fiche se remplit toute seule.</li>
+    </ol>
+    <p class="meta">Si Jjim n'apparaît pas dans Partager, ouvre une fois l'appli depuis son icône, puis réessaie.</p>
+  </div>
 </dialog>
 
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
