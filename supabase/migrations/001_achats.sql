@@ -62,3 +62,6 @@ create trigger achats_items_touch before update on public.achats_items
   for each row execute function public.achats_touch();
 create trigger achats_settings_touch before update on public.achats_settings
   for each row execute function public.achats_touch();
+
+-- Ce projet n'accorde pas les droits par défaut : on les donne explicitement aux comptes connectés.
+grant select, insert, update, delete on public.achats_categories, public.achats_items, public.achats_settings to authenticated;

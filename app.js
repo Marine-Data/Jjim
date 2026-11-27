@@ -20,6 +20,7 @@ let budget = null;
 let filter = store.get("jjim-filter") || "all";
 let view = "todo";
 let pendingShare = null;
+let loaded = false; // vrai après un chargement réussi : évite de proposer l'import sur une liste qui n'a pas pu être lue
 
 /* ---------- Toast ---------- */
 let toastT;
@@ -99,7 +100,8 @@ async function load() {
     sb.from("achats_items").select("*").order("created_at", { ascending: false }),
     sb.from("achats_settings").select("budget").maybeSingle(),
   ]);
-  if (c.error || i.error) return fail(c.error || i.error, "Chargement impossible");
+  if (c.error || i.error) { render(); return fail(c.error || i.error, "Tes articles n'ont pas pu être chargés, réessaie dans un instant"); }
+  loaded = true;
   cats = c.data; items = i.data; budget = s.data?.budget ?? null;
   if (filter !== "all" && filter !== "none" && !cats.some((x) => x.id === filter)) filter = "all";
   render();
@@ -116,8 +118,8 @@ function render() {
     { c: null, its: visible.filter((it) => !it.category_id || !cats.some((c) => c.id === it.category_id)) }]
     .filter((g) => filter === "all" ? g.its.length || (g.c && view === "todo") : filter === "none" ? !g.c : g.c?.id === filter);
   list.innerHTML = groups.map(groupHtml).join("");
-  $("#empty").hidden = items.length > 0;
-  $("#import-bf").hidden = items.length > 0 || cats.length > 0;
+  $("#empty").hidden = items.length > 0 || !loaded;
+  $("#import-bf").hidden = items.length > 0 || cats.length > 0 || !loaded;
   renderTotal();
 }
 function renderChips() {
