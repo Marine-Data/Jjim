@@ -144,8 +144,55 @@ dialog::backdrop{background:rgb(10 8 20 / .55)}
 .steps{margin:10px 0;padding-left:22px;display:grid;gap:8px}
 #share-txt{margin:6px 0 0;color:var(--muted);font-size:15px}
 
-.toast{position:fixed;left:50%;bottom:84px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:12px;
+.toast{display:flex;align-items:center;gap:10px;position:fixed;left:50%;bottom:84px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:6px 8px 6px 16px;min-height:48px;border-radius:12px;
   font-size:15px;max-width:calc(100vw - 32px);opacity:0;pointer-events:none;z-index:50;transition:opacity .2s;box-shadow:0 4px 18px rgb(0 0 0 / .25)}
-.toast.show{opacity:1}
+.toast.show{opacity:1;pointer-events:auto}
+.toast .btn.link{color:var(--bg);font-weight:700}
 @media (prefers-reduced-motion:reduce){.toast{transition:none}}
 @media (max-width:360px){.two{grid-template-columns:1fr}}
+
+/* Outils : recherche et tri */
+.tools{display:flex;gap:8px;padding-bottom:4px}
+.tools input{flex:1;min-width:0}
+.tools select{width:auto;max-width:46%}
+.hint-swipe{font-size:14px;color:var(--muted);margin:4px 2px 0}
+.net{font-size:14px;font-weight:600;background:var(--pick-soft);color:var(--pick);border-radius:999px;padding:4px 10px;margin-right:auto;margin-left:8px}
+
+/* Glisser */
+.row{touch-action:pan-y;transition:transform .2s ease;background:var(--surface)}
+.row.on{background:var(--good-soft)}
+.row.dragging{transition:none}
+.swipe-wrap{position:relative;overflow:hidden}
+.swipe-bg{position:absolute;inset:0;display:flex;align-items:center;justify-content:space-between;padding:0 18px;font-weight:700;font-size:15px}
+.swipe-bg .b{color:var(--good)} .swipe-bg .d{color:var(--bad)}
+@media (prefers-reduced-motion:reduce){.row{transition:none}}
+
+/* Priorité et baisse */
+.prio-mark{font-weight:800;color:var(--accent)}
+.prio-mark.besoin{color:var(--pick)} .prio-mark.plus_tard{color:var(--muted)}
+.drop{color:var(--good);font-weight:700}
+.prio{border:0;padding:0;margin:10px 0 0;display:flex;flex-wrap:wrap;gap:6px}
+.prio legend{font-weight:600;font-size:15px;margin-bottom:4px;padding:0}
+.prio label{margin:0;font-weight:500;display:flex;align-items:center;gap:6px;min-height:44px;padding:0 12px;border:1px solid var(--line);border-radius:999px;cursor:pointer}
+.prio label:has(input:checked){border-color:var(--ink);background:var(--pick-soft)}
+.prio input{width:18px;height:18px;min-height:0;margin:0}
+
+/* Budget par catégorie */
+.cat-bar{height:6px;border-radius:3px;background:var(--line);overflow:hidden;margin:0 0 8px}
+.cat-bar i{display:block;height:100%;background:var(--good)}
+.cat-bar.over i{background:var(--bad)}
+.cat-budget{font-size:14px;color:var(--muted);margin:-4px 0 4px}
+.cat-budget.over{color:var(--bad);font-weight:600}
+
+/* Historique des prix */
+.hist{margin-top:10px;font-size:14px;color:var(--muted)}
+.hist svg{display:block;width:100%;height:48px;margin-top:4px}
+.hist strong{color:var(--ink)}
+
+/* Comparaison */
+.cmp{margin-top:12px;display:grid;grid-template-columns:auto 1fr 1fr;gap:0;font-size:15px;border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.cmp>*{padding:8px 10px;border-top:1px solid var(--line);overflow-wrap:anywhere}
+.cmp>:nth-child(-n+3){border-top:0}
+.cmp .k{color:var(--muted);font-size:14px;font-weight:600;background:var(--bg)}
+.cmp .best{color:var(--good);font-weight:700}
+.cmp img{width:100%;max-height:90px;object-fit:contain;background:#fff;border-radius:8px}

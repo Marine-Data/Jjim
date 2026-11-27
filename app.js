@@ -25,10 +25,18 @@ let shareToken = null;     // jeton d'une liste partagée ouverte par lien
 let sharedData = null;
 let pendingCopy = null;    // article d'une liste partagée à copier après connexion
 let loaded = false;        // vrai après un chargement réussi
+let hist = {};             // historique des prix : { item_id: [{price, checked_at}] }
+let query = "";
+let sortBy = store.get("jjim-sort") || "date";
+let queue = [];            // modifications faites hors ligne, envoyées au retour du réseau
 
 /* ---------- Toast ---------- */
-let toastT;
-function toast(msg) { const t = $("#toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove("show"), 3200); }
+let toastT, toastUndo = null;
+function toast(msg, undo = null, ms = 3200) {
+  const t = $("#toast"); $("#toast-txt").textContent = msg; toastUndo = undo; $("#toast-undo").hidden = !undo;
+  t.classList.add("show"); clearTimeout(toastT); toastT = setTimeout(() => { t.classList.remove("show"); toastUndo = null; }, undo ? 5000 : ms);
+}
+$("#toast-undo").addEventListener("click", () => { const u = toastUndo; toastUndo = null; $("#toast").classList.remove("show"); if (u) u(); });
 function fail(e, what = "Action impossible") { console.error(e); toast(`${what} : ${e?.message || "erreur réseau"}`); }
 function setMsg(sel, text, kind = "") { const m = $(sel); m.textContent = text; m.className = "msg " + kind; }
 
@@ -104,28 +112,81 @@ async function afterLogin() {
   start();
 }
 
+/* ---------- Écritures : directes si possible, sinon gardées pour le retour du réseau ---------- */
+const qKey = () => "jjim-queue-" + user.id;
+const isNetErr = (e) => !navigator.onLine || /fetch|network|load failed|timeout/i.test(e?.message || "");
+async function run(op) {
+  const t = sb.from(op.table); let r;
+  if (op.kind === "insert") r = await t.insert(op.row);
+  else if (op.kind === "update") r = await t.update(op.row).eq("id", op.id);
+  else if (op.kind === "delete") r = await t.delete().eq("id", op.id);
+  else r = await t.upsert(op.row);
+  return r.error;
+}
+function saveQueue() { store.set(qKey(), JSON.stringify(queue)); renderNet(); }
+async function write(op) {
+  if (queue.length || !navigator.onLine) { queue.push(op); saveQueue(); return {}; }
+  let err; try { err = await run(op); } catch (e) { err = e; }
+  if (!err) return {};
+  if (isNetErr(err)) { queue.push(op); saveQueue(); return {}; }
+  return { error: err };
+}
+let flushing = false;
+async function flush() {
+  if (flushing || !user) return; flushing = true;
+  try {
+    while (queue.length && navigator.onLine) {
+      let err; try { err = await run(queue[0]); } catch (e) { err = e; }
+      if (err && isNetErr(err)) break;
+      queue.shift(); saveQueue();
+      if (err) fail(err, "Une modification faite hors ligne n'a pas pu être envoyée");
+    }
+  } finally { flushing = false; }
+  if (!queue.length) { renderNet(); load(); }
+}
+function renderNet() {
+  const n = $("#net");
+  if (!navigator.onLine) { n.hidden = false; n.textContent = queue.length ? `Hors ligne · ${queue.length} en attente` : "Hors ligne"; }
+  else if (queue.length) { n.hidden = false; n.textContent = `Envoi de ${queue.length} modif${queue.length > 1 ? "s" : ""}…`; }
+  else n.hidden = true;
+}
+addEventListener("online", flush);
+addEventListener("offline", renderNet);
+const newId = () => (crypto.randomUUID ? crypto.randomUUID() : "10000000-1000-4000-8000-100000000000".replace(/[018]/g, (c) => (c ^ crypto.getRandomValues(new Uint8Array(1))[0] & 15 >> c / 4).toString(16)));
+
 /* ---------- Données ---------- */
 async function start() {
   show("#app");
   $("#who").textContent = user.user_metadata?.jjim_name || "Profil";
+  try { queue = JSON.parse(store.get(qKey()) || "[]"); } catch { queue = []; }
+  renderNet();
   const cached = store.get("jjim-cache-" + user.id);
-  if (cached) { try { ({ cats, items, budget } = JSON.parse(cached)); render(); } catch {} }
-  await load();
+  if (cached) { try { ({ cats, items, budget, hist = {} } = JSON.parse(cached)); loaded = true; render(); } catch {} }
+  if (queue.length && navigator.onLine) await flush(); else await load();
   if (pendingShare) { const u = pendingShare; pendingShare = null; addFromUrl(u); }
 }
 async function load() {
-  const [c, i, s] = await Promise.all([
+  if (!navigator.onLine || queue.length) return; // on garde l'affichage local tant que tout n'est pas envoyé
+  const [c, i, s, h] = await Promise.all([
     sb.from("achats_categories").select("*").order("position").order("created_at"),
     sb.from("achats_items").select("*").order("created_at", { ascending: false }),
     sb.from("achats_settings").select("budget").maybeSingle(),
+    sb.from("achats_price_history").select("item_id,price,checked_at").order("checked_at"),
   ]);
   if (c.error || i.error) { render(); return fail(c.error || i.error, "Tes articles n'ont pas pu être chargés, réessaie dans un instant"); }
   loaded = true;
   cats = c.data; items = i.data; budget = s.data?.budget ?? null;
+  hist = {}; for (const r of h.data || []) (hist[r.item_id] ||= []).push({ price: Number(r.price), at: r.checked_at });
   if (!["all", "none", "bought"].includes(filter) && !cats.some((x) => x.id === filter)) filter = "all";
   render();
 }
-function cache() { if (user) store.set("jjim-cache-" + user.id, JSON.stringify({ cats, items, budget })); }
+function cache() { if (user) store.set("jjim-cache-" + user.id, JSON.stringify({ cats, items, budget, hist })); }
+// Baisse de prix : écart entre le prix le plus haut relevé et le prix actuel.
+function dropOf(it) {
+  const h = hist[it.id]; if (!h || h.length < 2 || it.price == null) return 0;
+  const max = Math.max(...h.map((x) => x.price));
+  return max > Number(it.price) ? Math.round((max - Number(it.price)) * 100) / 100 : 0;
+}
 
 /* ---------- Affichage ---------- */
 const initialOf = (t) => esc((t || "?").trim().charAt(0).toUpperCase());
@@ -135,20 +196,34 @@ const thumbHtml = (it) => {
 };
 const line2Html = (it) => {
   const pct = it.old_price && it.price && Number(it.old_price) > Number(it.price) ? Math.round((1 - it.price / it.old_price) * 100) : 0;
-  return `<span class="line2"><span class="now">${eur(it.price == null ? null : Number(it.price))}${it.qty > 1 ? ` × ${it.qty}` : ""}</span>${pct ? `<span class="tag">−${pct} %</span>` : ""}${it.vendor ? `<span>${esc(it.vendor)}</span>` : ""}</span>`;
+  const drop = it.id && hist ? dropOf(it) : 0;
+  return `<span class="line2"><span class="now">${eur(it.price == null ? null : Number(it.price))}${it.qty > 1 ? ` × ${it.qty}` : ""}</span>${pct ? `<span class="tag">−${pct} %</span>` : ""}${drop ? `<span class="drop">↓ ${eur(drop)}</span>` : ""}${it.vendor ? `<span>${esc(it.vendor)}</span>` : ""}</span>`;
 };
 
 function render() {
   cache();
   renderChips();
   const bought = filter === "bought";
-  const visible = items.filter((it) => bought === !!it.bought);
+  const q = query.trim().toLowerCase();
+  const visible = items.filter((it) => bought === !!it.bought && (!q || [it.title, it.vendor, it.note].some((x) => (x || "").toLowerCase().includes(q))));
+  const P = { coeur: 0, besoin: 1, plus_tard: 3 };
+  const cmp = {
+    date: (a, b) => (b.created_at || "").localeCompare(a.created_at || ""),
+    "price-asc": (a, b) => (a.price ?? 1e9) - (b.price ?? 1e9),
+    "price-desc": (a, b) => (b.price ?? -1) - (a.price ?? -1),
+    vendor: (a, b) => (a.vendor || "~").localeCompare(b.vendor || "~", "fr"),
+    priority: (a, b) => (P[a.priority] ?? 2) - (P[b.priority] ?? 2),
+    drop: (a, b) => dropOf(b) - dropOf(a),
+  }[sortBy] || (() => 0);
+  visible.sort(cmp);
   let groups = [...cats.map((c) => ({ c, its: visible.filter((it) => it.category_id === c.id) })),
     { c: null, its: visible.filter((it) => !it.category_id || !cats.some((c) => c.id === it.category_id)) }];
   if (filter === "none") groups = groups.filter((g) => !g.c);
   else if (filter !== "all" && !bought) groups = groups.filter((g) => g.c?.id === filter);
   else groups = groups.filter((g) => g.its.length);
-  $("#lists").innerHTML = groups.map(groupHtml).join("") || (bought && items.length ? `<p class="empty">Aucun article acheté pour l'instant.</p>` : "");
+  if (q) groups = groups.filter((g) => g.its.length);
+  $("#lists").innerHTML = groups.map(groupHtml).join("") || (q ? `<p class="empty">Aucun article ne correspond à « ${esc(query)} ».</p>` : bought && items.length ? `<p class="empty">Aucun article acheté pour l'instant.</p>` : "");
+  $("#hint-swipe").hidden = !items.length || store.get("jjim-swiped") === "1";
   $("#empty").hidden = items.length > 0 || !loaded;
   $("#import-bf").hidden = items.length > 0 || cats.length > 0 || !loaded;
   renderTotal();
@@ -172,16 +247,21 @@ function groupHtml({ c, its }) {
       <span class="sum">${its.length}${chosen.length ? ` · ${eur(sub)}` : ""}</span>
       ${c ? `<button type="button" class="btn icon" data-editcat="${c.id}" aria-label="Options de ${esc(c.name)} : partager, renommer">⋯</button>` : ""}
     </div>
+    ${c?.budget ? (() => { const b = Number(c.budget), pc = Math.min(100, Math.round(sub / b * 100)), over = sub > b;
+      return `<div class="cat-bar${over ? " over" : ""}" role="img" aria-label="${eur(sub)} sur ${eur(b)}"><i style="width:${pc}%"></i></div>
+      <p class="cat-budget${over ? " over" : ""}">${over ? `${eur(Math.round((sub - b) * 100) / 100)} au-dessus du budget de ${eur(b)}` : `${eur(sub)} sur ${eur(b)} · reste ${eur(Math.round((b - sub) * 100) / 100)}`}</p>`; })() : ""}
     <div class="list">${its.length ? its.map(rowHtml).join("") : `<p class="meta" style="padding:12px">Aucun article pour l'instant.</p>`}</div>
   </section>`;
 }
+const PRIO = { coeur: ["♥", "Coup de cœur"], besoin: ["!", "Besoin"], plus_tard: ["⏳", "Plus tard"] };
+const prioHtml = (p) => PRIO[p] ? `<span class="prio-mark ${p}" title="${PRIO[p][1]}" aria-label="${PRIO[p][1]}">${PRIO[p][0]}</span> ` : "";
 function rowHtml(it) {
   const on = it.chosen && !it.bought;
-  return `<div class="row${on ? " on" : ""}${it.bought ? " bought" : ""}" data-id="${it.id}">
+  return `<div class="swipe-wrap"><div class="swipe-bg" aria-hidden="true"><span class="b">${it.bought ? "↺ À acheter" : "✓ Acheté"}</span><span class="d">Supprimer ✕</span></div><div class="row${on ? " on" : ""}${it.bought ? " bought" : ""}" data-id="${it.id}">
     ${it.bought ? `<span aria-hidden="true"></span>` : `<button type="button" class="tick" data-act="chosen" aria-pressed="${on}" aria-label="${on ? "Retirer du budget" : "Compter dans le budget"} : ${esc(it.title)}"><span>✓</span></button>`}
     ${thumbHtml(it)}
-    <button type="button" class="open" data-act="open"><h3>${esc(it.title)}</h3>${line2Html(it)}</button>
-  </div>`;
+    <button type="button" class="open" data-act="open"><h3>${prioHtml(it.priority)}${esc(it.title)}</h3>${line2Html(it)}</button>
+  </div></div>`;
 }
 function renderTotal() {
   const sel = items.filter((it) => it.chosen && !it.bought);
@@ -199,6 +279,10 @@ function renderTotal() {
 document.addEventListener("error", (e) => { const img = e.target; if (img.tagName === "IMG" && img.dataset.initial) img.replaceWith(document.createTextNode(img.dataset.initial)); }, true);
 
 /* ---------- Interactions liste ---------- */
+let searchT;
+$("#search").addEventListener("input", (e) => { clearTimeout(searchT); searchT = setTimeout(() => { query = e.target.value; render(); }, 150); });
+$("#sort").value = sortBy;
+$("#sort").addEventListener("change", (e) => { sortBy = e.target.value; store.set("jjim-sort", sortBy); render(); });
 $("#chips").addEventListener("click", (e) => {
   if (e.target.closest("#chip-new")) return openCat(null);
   const b = e.target.closest("[data-filter]"); if (!b) return;
@@ -213,9 +297,58 @@ $("#lists").addEventListener("click", async (e) => {
 });
 async function setField(it, field, val) {
   const old = it[field]; it[field] = val; render();
-  const { error } = await sb.from("achats_items").update({ [field]: val }).eq("id", it.id);
+  const { error } = await write({ table: "achats_items", kind: "update", id: it.id, row: { [field]: val } });
   if (error) { it[field] = old; render(); fail(error, "Modification non enregistrée"); return false; }
   return true;
+}
+
+/* Glisser une ligne : droite = acheté (ou remis à acheter), gauche = supprimer avec Annuler */
+let drag = null, swallowClick = false;
+$("#lists").addEventListener("pointerdown", (e) => {
+  const row = e.target.closest(".row"); if (!row || e.pointerType === "mouse" && e.button !== 0) return;
+  drag = { row, x: e.clientX, y: e.clientY, dx: 0, on: false, id: e.pointerId };
+});
+$("#lists").addEventListener("pointermove", (e) => {
+  if (!drag || e.pointerId !== drag.id) return;
+  const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+  if (!drag.on) {
+    if (Math.abs(dy) > 12 && Math.abs(dy) > Math.abs(dx)) { drag = null; return; }
+    if (Math.abs(dx) < 12) return;
+    drag.on = true; drag.row.classList.add("dragging"); drag.row.setPointerCapture?.(e.pointerId);
+  }
+  drag.dx = dx; drag.row.style.transform = `translateX(${dx}px)`;
+});
+function endDrag() {
+  if (!drag) return; const { row, dx, on } = drag; drag = null;
+  row.classList.remove("dragging");
+  if (!on) return;
+  swallowClick = true; setTimeout(() => { swallowClick = false; }, 50);
+  const it = items.find((x) => x.id === row.dataset.id);
+  const w = row.offsetWidth * 0.3;
+  if (!it || Math.abs(dx) < Math.min(110, w)) { row.style.transform = ""; return; }
+  store.set("jjim-swiped", "1");
+  row.style.transform = `translateX(${dx > 0 ? "100%" : "-100%"})`;
+  setTimeout(() => (dx > 0 ? toggleBought(it) : removeItem(it)), 160);
+}
+$("#lists").addEventListener("pointerup", endDrag);
+$("#lists").addEventListener("pointercancel", () => { if (drag) { drag.row.style.transform = ""; drag.row.classList.remove("dragging"); drag = null; } });
+$("#lists").addEventListener("click", (e) => { if (swallowClick) { e.stopImmediatePropagation(); e.preventDefault(); } }, true);
+
+async function toggleBought(it) {
+  const val = !it.bought;
+  if (await setField(it, "bought", val)) toast(val ? "Rangé dans « Achetés »" : "Remis dans la liste", () => setField(it, "bought", !val));
+}
+// Suppression différée de 5 s pour laisser le temps d'annuler.
+function removeItem(it) {
+  const idx = items.indexOf(it); if (idx < 0) return;
+  items.splice(idx, 1); render();
+  let undone = false;
+  const t = setTimeout(async () => {
+    if (undone) return;
+    const { error } = await write({ table: "achats_items", kind: "delete", id: it.id });
+    if (error) { items.splice(Math.min(idx, items.length), 0, it); render(); fail(error, "Suppression impossible"); }
+  }, 5000);
+  toast("Article supprimé", () => { undone = true; clearTimeout(t); items.splice(Math.min(idx, items.length), 0, it); render(); });
 }
 
 let budgetT;
@@ -223,7 +356,7 @@ $("#budget").addEventListener("input", (e) => {
   budget = num(e.target.value); renderTotal(); cache();
   clearTimeout(budgetT);
   budgetT = setTimeout(async () => {
-    const { error } = await sb.from("achats_settings").upsert({ user_id: user.id, budget });
+    const { error } = await write({ table: "achats_settings", kind: "upsert", row: { user_id: user.id, budget } });
     if (error) fail(error, "Budget non enregistré");
   }, 700);
 });
@@ -239,6 +372,7 @@ $("#add-form").addEventListener("submit", async (e) => {
   openItem(null, {});
 });
 async function addFromUrl(url) {
+  if (!navigator.onLine) { $("#add-url").value = ""; return openItem(null, { url, partial: true, reason: "hors ligne : ajoute le nom et le prix toi-même" }); }
   const go = $("#add-go"); go.disabled = true; go.textContent = "Lecture…";
   let data = { url };
   try {
@@ -280,6 +414,8 @@ function openItem(it, prefill = {}) {
   $("#f-img").value = d.image_url || "";
   $("#f-note").value = d.note || "";
   $("#f-chosen").checked = it ? it.chosen : true;
+  for (const r of document.querySelectorAll("[name=prio]")) r.checked = r.value === ((it && it.priority) || "");
+  renderHist(it);
   $("#f-newcat").value = "";
   const defCat = it ? it.category_id : (cats.some((c) => c.id === filter) ? filter : store.get("jjim-lastcat"));
   fillCatSelect(cats.length ? defCat : "__new");
@@ -301,11 +437,21 @@ function openItem(it, prefill = {}) {
 }
 for (const d of document.querySelectorAll("dialog")) d.addEventListener("click", (e) => { if (e.target === d || e.target.closest("[data-close]")) d.close(); });
 
+function renderHist(it) {
+  const box = $("#hist"), h = it ? hist[it.id] || [] : [];
+  if (h.length < 2) {
+    box.hidden = !(it && it.price_checked_at);
+    if (it && it.price_checked_at) box.innerHTML = `Prix vérifié le ${new Date(it.price_checked_at).toLocaleDateString("fr-FR")}, pas de changement.`;
+    return;
+  }
+  const ps = h.map((x) => x.price), min = Math.min(...ps), max = Math.max(...ps), low = h.find((x) => x.price === min);
+  const W = 300, H = 44, pts = h.map((x, i) => `${(i / (h.length - 1) * W).toFixed(1)},${(max === min ? H / 2 : H - 4 - (x.price - min) / (max - min) * (H - 8)).toFixed(1)}`).join(" ");
+  box.hidden = false;
+  box.innerHTML = `Historique du prix : <strong>${eur(min)}</strong> au plus bas (le ${new Date(low.at).toLocaleDateString("fr-FR")}), ${eur(max)} au plus haut.
+    <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Évolution du prix sur ${h.length} relevés"><polyline points="${pts}" fill="none" stroke="currentColor" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>`;
+}
 $("#q-share").addEventListener("click", () => shareItem(editing));
-$("#q-bought").addEventListener("click", async () => {
-  const it = editing; if (!it) return;
-  if (await setField(it, "bought", !it.bought)) { dlg.close(); toast(it.bought ? "Rangé dans « Achetés »" : "Remis dans la liste"); }
-});
+$("#q-bought").addEventListener("click", () => { const it = editing; if (!it) return; dlg.close(); toggleBought(it); });
 function shareItem(it) {
   if (!it) return;
   const price = it.price != null ? eur(Number(it.price)) : "";
@@ -334,15 +480,17 @@ $("#item-form").addEventListener("submit", async (e) => {
       qty: Math.min(99, Math.max(1, parseInt($("#f-qty").value, 10) || 1)),
       url: safeUrl($("#f-url").value.trim()), image_url: safeUrl($("#f-img").value.trim()),
       note: $("#f-note").value.trim() || null, chosen: $("#f-chosen").checked,
+      priority: document.querySelector("[name=prio]:checked")?.value || null,
     };
     if (editing) {
-      const { data, error } = await sb.from("achats_items").update(row).eq("id", editing.id).select().single();
+      const { error } = await write({ table: "achats_items", kind: "update", id: editing.id, row });
       if (error) throw error;
-      Object.assign(editing, data);
+      Object.assign(editing, row);
     } else {
-      const { data, error } = await sb.from("achats_items").insert(row).select().single();
+      const full = { ...row, id: newId(), user_id: user.id };
+      const { error } = await write({ table: "achats_items", kind: "insert", row: full });
       if (error) throw error;
-      items.unshift(data);
+      items.unshift({ bought: false, created_at: new Date().toISOString(), ...full });
       toast(`Ajouté à ${cats.find((c) => c.id === category_id)?.name ?? "ta liste"}`);
     }
     if (category_id) store.set("jjim-lastcat", category_id);
@@ -350,12 +498,7 @@ $("#item-form").addEventListener("submit", async (e) => {
   } catch (err) { setMsg("#item-status", "Pas enregistré : " + err.message, "err"); }
   finally { save.disabled = false; }
 });
-$("#item-delete").addEventListener("click", async () => {
-  if (!editing || !confirm("Supprimer cet article ?")) return;
-  const { error } = await sb.from("achats_items").delete().eq("id", editing.id);
-  if (error) return setMsg("#item-status", error.message, "err");
-  items = items.filter((x) => x.id !== editing.id); dlg.close(); render(); toast("Article supprimé");
-});
+$("#item-delete").addEventListener("click", () => { const it = editing; if (!it) return; dlg.close(); removeItem(it); });
 
 /* ---------- Catégories ---------- */
 let editingCat = null;
@@ -363,17 +506,20 @@ function openCat(c) {
   editingCat = c;
   $("#cat-h").textContent = c ? c.name : "Nouvelle catégorie";
   $("#c-name").value = c?.name || ""; $("#c-note").value = c?.note || "";
-  $("#cat-delete").hidden = !c; $("#cat-share").hidden = !c; setMsg("#cat-msg", "");
+  $("#c-budget").value = c?.budget != null ? String(c.budget).replace(".", ",") : "";
+  $("#cat-delete").hidden = !c; $("#cat-quick").hidden = !c; setMsg("#cat-msg", "");
+  $("#cat-compare").hidden = !c || items.filter((it) => it.category_id === c.id).length < 2;
   $("#cat-dlg").showModal(); if (!c) $("#c-name").focus();
 }
 $("#cat-share").addEventListener("click", () => { const c = editingCat; $("#cat-dlg").close(); openShare(c); });
 $("#cat-form").addEventListener("submit", async (e) => {
   e.preventDefault();
-  const name = $("#c-name").value.trim(), note = $("#c-note").value.trim() || null;
+  const name = $("#c-name").value.trim(), note = $("#c-note").value.trim() || null, budget = num($("#c-budget").value);
   if (!name) return setMsg("#cat-msg", "Donne un nom à la catégorie.", "err");
+  if (!navigator.onLine) return setMsg("#cat-msg", "Il faut du réseau pour modifier les catégories.", "err");
   const q = editingCat
-    ? sb.from("achats_categories").update({ name, note }).eq("id", editingCat.id).select().single()
-    : sb.from("achats_categories").insert({ name, note, position: cats.length }).select().single();
+    ? sb.from("achats_categories").update({ name, note, budget }).eq("id", editingCat.id).select().single()
+    : sb.from("achats_categories").insert({ name, note, budget, position: cats.length }).select().single();
   const { data, error } = await q;
   if (error) return setMsg("#cat-msg", error.message, "err");
   if (editingCat) Object.assign(editingCat, data); else { cats.push(data); filter = data.id; store.set("jjim-filter", filter); }
@@ -389,6 +535,42 @@ $("#cat-delete").addEventListener("click", async () => {
   if (filter === c.id) filter = "all";
   $("#cat-dlg").close(); render();
 });
+
+/* ---------- Comparer deux articles d'une catégorie ---------- */
+let cmpItems = [];
+$("#cat-compare").addEventListener("click", () => {
+  const c = editingCat; $("#cat-dlg").close();
+  cmpItems = items.filter((it) => it.category_id === c.id && !it.bought);
+  if (cmpItems.length < 2) return toast("Il faut au moins deux articles à acheter dans cette catégorie");
+  $("#cmp-h").textContent = `Comparer · ${c.name}`;
+  const opts = cmpItems.map((it, i) => `<option value="${i}">${esc(it.title.slice(0, 60))}</option>`).join("");
+  $("#cmp-a").innerHTML = opts; $("#cmp-b").innerHTML = opts;
+  const chosen = cmpItems.findIndex((it) => it.chosen);
+  $("#cmp-a").value = String(Math.max(0, chosen)); $("#cmp-b").value = String(chosen === 0 || chosen < 0 ? 1 : 0);
+  renderCompare(); $("#cmp-dlg").showModal();
+});
+$("#cmp-a").addEventListener("change", renderCompare);
+$("#cmp-b").addEventListener("change", renderCompare);
+function renderCompare() {
+  const a = cmpItems[+$("#cmp-a").value], b = cmpItems[+$("#cmp-b").value];
+  const pa = a.price == null ? null : Number(a.price), pb = b.price == null ? null : Number(b.price);
+  const best = (x, y) => x != null && y != null && x < y ? " best" : "";
+  const pct = (it) => it.old_price && it.price && Number(it.old_price) > Number(it.price) ? `−${Math.round((1 - it.price / it.old_price) * 100)} %` : "—";
+  const img = (it) => safeUrl(it.image_url) ? `<img src="${esc(safeUrl(it.image_url))}" alt="" referrerpolicy="no-referrer">` : "—";
+  const rowsC = [
+    ["Photo", img(a), img(b)],
+    ["Nom", esc(a.title), esc(b.title)],
+    ["Prix", `<span class="${best(pa, pb)}">${eur(pa)}</span>`, `<span class="${best(pb, pa)}">${eur(pb)}</span>`],
+    ["Remise", pct(a), pct(b)],
+    ["Baisse suivie", dropOf(a) ? `↓ ${eur(dropOf(a))}` : "—", dropOf(b) ? `↓ ${eur(dropOf(b))}` : "—"],
+    ["Boutique", esc(a.vendor || "—"), esc(b.vendor || "—")],
+    ["Priorité", PRIO[a.priority]?.[1] || "—", PRIO[b.priority]?.[1] || "—"],
+    ["Dans le budget", a.chosen ? "Oui" : "Non", b.chosen ? "Oui" : "Non"],
+    ["Note", esc(a.note || "—"), esc(b.note || "—")],
+  ];
+  if (pa != null && pb != null && pa !== pb) rowsC.splice(3, 0, ["Écart", pa < pb ? `${eur(Math.round((pb - pa) * 100) / 100)} de moins` : "", pb < pa ? `${eur(Math.round((pa - pb) * 100) / 100)} de moins` : ""]);
+  $("#cmp-table").innerHTML = rowsC.map(([k, x, y]) => `<div class="k">${k}</div><div>${x}</div><div>${y}</div>`).join("");
+}
 
 /* ---------- Partager une liste (une catégorie, ou tout le profil) ---------- */
 let shareCat = null, shareRow = null;

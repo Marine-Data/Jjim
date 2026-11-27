@@ -12,6 +12,13 @@ Listes d'achats sur téléphone : colle le lien d'un article vu en ligne, Jjim r
 - **Liste** : une ligne par article. Le rond à gauche compte l'article dans le budget ; un appui sur l'article ouvre sa fiche (Voir le site, Partager, Acheté, modifier, supprimer).
 - **Partager** : un article depuis sa fiche ; une catégorie avec « ⋯ » → « Partager cette liste » ; tout le profil depuis le menu du prénom en haut. Le lien montre la liste en lecture seule (sans notes ni budget), et chacun peut ajouter un article à son propre Jjim avec « ＋ ». « Arrêter le partage » coupe le lien.
 - **Acheté** : l'article passe dans l'onglet « Achetés » et sort du total.
+- **Glisser** : une ligne glissée vers la droite = Acheté, vers la gauche = Supprimer. « Annuler » reste 5 secondes en bas de l'écran.
+- **Chercher et trier** : par nom, boutique ou note ; tri par date, prix, boutique, priorité ou plus grosse baisse.
+- **Priorités** : Coup de cœur ♥, Besoin !, Plus tard ⏳ (dans la fiche).
+- **Budget par catégorie** : « ⋯ » sur une catégorie → Budget. Une barre montre ce qui reste ou le dépassement.
+- **Comparer** : « ⋯ » → « Comparer deux articles » (prix, écart, remise, boutique, priorité, notes côte à côte).
+- **Historique des prix** : chaque changement de prix est noté ; la fiche montre le prix le plus bas et une courbe, la liste affiche « ↓ » quand le prix a baissé.
+- **Hors ligne** : la liste reste lisible ; les changements faits sans réseau sont envoyés automatiquement au retour de la connexion.
 
 Certains sites (Decathlon, Leroy Merlin, parfois Amazon) bloquent la lecture automatique : Jjim devine alors le nom depuis l'adresse et il suffit d'ajouter le prix.
 

@@ -56,6 +56,7 @@
   <header class="top">
     <div class="top-row">
       <span class="brand">Jjim</span>
+      <span id="net" class="net" role="status" hidden></span>
       <button class="btn ghost small" id="menu-btn" type="button" aria-haspopup="dialog"><span id="who">Profil</span> ▾</button>
     </div>
     <form id="add-form" class="add" novalidate>
@@ -71,6 +72,20 @@
   </header>
 
   <nav class="chips" id="chips" aria-label="Catégories"></nav>
+  <div class="tools">
+    <label for="search" class="sr">Chercher un article</label>
+    <input id="search" type="search" placeholder="Chercher" autocomplete="off" enterkeyhint="search">
+    <label for="sort" class="sr">Trier</label>
+    <select id="sort">
+      <option value="date">Récents</option>
+      <option value="price-asc">Prix croissant</option>
+      <option value="price-desc">Prix décroissant</option>
+      <option value="vendor">Boutique</option>
+      <option value="priority">Priorité</option>
+      <option value="drop">Baisses de prix</option>
+    </select>
+  </div>
+  <p class="hint-swipe" id="hint-swipe" hidden>Astuce : glisse un article vers la droite pour « Acheté », vers la gauche pour le supprimer.</p>
 
   <main id="main" tabindex="-1">
     <div id="lists"></div>
@@ -130,7 +145,15 @@
       <label for="f-newcat">Nom de la nouvelle catégorie</label>
       <input id="f-newcat" type="text" maxlength="60">
     </div>
+    <fieldset class="prio">
+      <legend>Priorité</legend>
+      <label><input type="radio" name="prio" value="coeur"> ♥ Coup de cœur</label>
+      <label><input type="radio" name="prio" value="besoin"> ! Besoin</label>
+      <label><input type="radio" name="prio" value="plus_tard"> ⏳ Plus tard</label>
+      <label><input type="radio" name="prio" value=""> Aucune</label>
+    </fieldset>
     <label class="check-row"><input type="checkbox" id="f-chosen"> Compter dans mon budget</label>
+    <div id="hist" class="hist" hidden></div>
     <details class="more">
       <summary>Plus de détails</summary>
       <div class="two">
@@ -156,9 +179,14 @@
       <h2 id="cat-h">Catégorie</h2>
       <button type="button" class="btn ghost small" data-close>Fermer</button>
     </div>
-    <button type="button" class="btn ghost wide" id="cat-share" hidden>Partager cette liste</button>
+    <div class="quick" id="cat-quick" hidden>
+      <button type="button" class="btn ghost" id="cat-share">Partager</button>
+      <button type="button" class="btn ghost" id="cat-compare">Comparer</button>
+    </div>
     <label for="c-name">Nom</label>
     <input id="c-name" type="text" required maxlength="60">
+    <label for="c-budget">Budget pour cette catégorie (€, facultatif)</label>
+    <input id="c-budget" type="text" inputmode="decimal" placeholder="Pas de limite">
     <label for="c-note">Description (facultatif)</label>
     <textarea id="c-note" rows="2" maxlength="500"></textarea>
     <p id="cat-msg" class="msg" role="status" aria-live="polite"></p>
@@ -184,6 +212,18 @@
   </div>
 </dialog>
 
+<!-- Comparer deux articles -->
+<dialog id="cmp-dlg" class="sheet" aria-labelledby="cmp-h">
+  <div class="sheet-in">
+    <div class="dlg-head"><h2 id="cmp-h">Comparer</h2><button type="button" class="btn ghost small" data-close>Fermer</button></div>
+    <div class="two">
+      <div><label for="cmp-a">Article 1</label><select id="cmp-a"></select></div>
+      <div><label for="cmp-b">Article 2</label><select id="cmp-b"></select></div>
+    </div>
+    <div id="cmp-table" class="cmp"></div>
+  </div>
+</dialog>
+
 <!-- Installation -->
 <dialog id="install-dlg" class="sheet" aria-labelledby="install-h">
   <div class="sheet-in">
@@ -199,6 +239,6 @@
   </div>
 </dialog>
 
-<div id="toast" class="toast" role="status" aria-live="polite"></div>
+<div id="toast" class="toast" role="status" aria-live="polite"><span id="toast-txt"></span><button type="button" class="btn link" id="toast-undo" hidden>Annuler</button></div>
 </body>
 </html>
