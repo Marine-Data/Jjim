@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Jjim</title>
+<meta name="description" content="Colle le lien d'un article vu en ligne : il s'ajoute à tes listes, avec prix, photo et total.">
+<meta name="theme-color" content="#f3f2f7" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#121119" media="(prefers-color-scheme: dark)">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="app.css">
+<script src="config.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"></script>
+<script defer src="app.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">Aller au contenu</a>
+
+<!-- Connexion -->
+<section id="auth" class="auth" hidden>
+  <div class="auth-card">
+    <p class="eyebrow">Listes d'achats</p>
+    <h1>Jjim</h1>
+    <p class="lede">Colle le lien d'un article vu en ligne : il s'ajoute à tes listes avec sa photo, son prix et le vendeur.</p>
+    <form id="auth-form" novalidate>
+      <label for="auth-email">Adresse e-mail</label>
+      <input id="auth-email" type="email" autocomplete="email" required inputmode="email">
+      <label for="auth-pass">Mot de passe</label>
+      <input id="auth-pass" type="password" autocomplete="current-password" required minlength="6">
+      <p id="auth-msg" class="msg" role="status" aria-live="polite"></p>
+      <button type="submit" class="btn primary" id="auth-submit">Se connecter</button>
+      <button type="button" class="btn link" id="auth-switch">Première fois ? Créer mon compte</button>
+    </form>
+  </div>
+</section>
+
+<!-- Application -->
+<div id="app" hidden>
+  <header class="top">
+    <div class="top-row">
+      <h1>Jjim</h1>
+      <button class="btn ghost small" id="logout" type="button">Se déconnecter</button>
+    </div>
+    <form id="add-form" class="add" novalidate>
+      <label for="add-url" class="add-label">Colle le lien d'un article</label>
+      <div class="add-row">
+        <input id="add-url" type="url" inputmode="url" placeholder="https://…" autocomplete="off" enterkeyhint="go">
+        <button type="button" class="btn ghost" id="paste" hidden>Coller</button>
+        <button type="submit" class="btn primary" id="add-go">Ajouter</button>
+      </div>
+      <p class="hint"><button type="button" class="btn link inline" id="add-manual">Ajouter sans lien</button></p>
+    </form>
+  </header>
+
+  <nav class="chips" id="chips" aria-label="Catégories"></nav>
+
+  <div class="view-toggle" role="group" aria-label="Afficher">
+    <button type="button" class="seg" data-view="todo" aria-pressed="true">À acheter</button>
+    <button type="button" class="seg" data-view="bought" aria-pressed="false">Achetés</button>
+  </div>
+
+  <main id="main" tabindex="-1">
+    <div id="lists"></div>
+    <div id="empty" class="empty" hidden>
+      <h2>Ta liste est vide</h2>
+      <p>Colle un lien en haut, ou partage une page d'article vers « Jjim » depuis ton navigateur une fois l'app installée.</p>
+      <button type="button" class="btn ghost" id="import-bf">Reprendre ma sélection Black Friday</button>
+    </div>
+  </main>
+
+  <footer class="bar" aria-label="Budget">
+    <div class="bar-in">
+      <div class="tot">
+        <span class="lbl">Total sélectionné</span>
+        <strong id="total" class="amount">0 €</strong>
+        <span id="count" class="sub"></span>
+      </div>
+      <div class="bud">
+        <label for="budget" class="lbl">Mon budget</label>
+        <input id="budget" type="text" inputmode="decimal" placeholder="—" autocomplete="off">
+        <span id="left" class="sub"></span>
+      </div>
+    </div>
+  </footer>
+</div>
+
+<!-- Fiche article -->
+<dialog id="item-dlg" aria-labelledby="item-title-h">
+  <form method="dialog" id="item-form" novalidate>
+    <div class="dlg-head">
+      <h2 id="item-title-h">Nouvel article</h2>
+      <button type="button" class="btn ghost small" data-close aria-label="Fermer">Fermer</button>
+    </div>
+    <p id="item-status" class="msg" role="status" aria-live="polite"></p>
+    <div class="preview" id="item-preview" hidden><img id="item-img" alt="" referrerpolicy="no-referrer"></div>
+    <label for="f-title">Nom de l'article</label>
+    <textarea id="f-title" rows="2" required maxlength="300"></textarea>
+    <div class="two">
+      <div><label for="f-price">Prix (€)</label><input id="f-price" type="text" inputmode="decimal"></div>
+      <div><label for="f-old">Prix barré (€)</label><input id="f-old" type="text" inputmode="decimal"></div>
+    </div>
+    <div class="two">
+      <div><label for="f-vendor">Vendeur</label><input id="f-vendor" type="text" maxlength="60"></div>
+      <div><label for="f-qty">Quantité</label><input id="f-qty" type="number" min="1" max="99" value="1" inputmode="numeric"></div>
+    </div>
+    <label for="f-cat">Catégorie</label>
+    <select id="f-cat"></select>
+    <div id="f-newcat-wrap" hidden>
+      <label for="f-newcat">Nom de la nouvelle catégorie</label>
+      <input id="f-newcat" type="text" maxlength="60">
+    </div>
+    <label for="f-url">Lien</label>
+    <input id="f-url" type="url" inputmode="url">
+    <label for="f-img">Lien de la photo (facultatif)</label>
+    <input id="f-img" type="url" inputmode="url">
+    <label for="f-note">Note</label>
+    <textarea id="f-note" rows="3" maxlength="2000"></textarea>
+    <label class="check-row"><input type="checkbox" id="f-chosen"> Compter dans mon budget</label>
+    <div class="dlg-actions">
+      <button type="button" class="btn danger ghost" id="item-delete" hidden>Supprimer</button>
+      <button type="submit" class="btn primary" id="item-save">Enregistrer</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- Catégorie -->
+<dialog id="cat-dlg" aria-labelledby="cat-h">
+  <form method="dialog" id="cat-form" novalidate>
+    <div class="dlg-head">
+      <h2 id="cat-h">Catégorie</h2>
+      <button type="button" class="btn ghost small" data-close aria-label="Fermer">Fermer</button>
+    </div>
+    <label for="c-name">Nom</label>
+    <input id="c-name" type="text" required maxlength="60">
+    <label for="c-note">Description (facultatif)</label>
+    <textarea id="c-note" rows="2" maxlength="500"></textarea>
+    <p id="cat-msg" class="msg" role="status" aria-live="polite"></p>
+    <div class="dlg-actions">
+      <button type="button" class="btn danger ghost" id="cat-delete" hidden>Supprimer</button>
+      <button type="submit" class="btn primary">Enregistrer</button>
+    </div>
+  </form>
+</dialog>
+
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+</body>
+</html>
