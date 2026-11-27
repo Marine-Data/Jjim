@@ -39,6 +39,8 @@ input,select,textarea{font:inherit;font-size:16px;color:var(--ink);background:va
   border-radius:10px;padding:10px 12px;min-height:44px;width:100%}
 textarea{resize:vertical}
 label{display:block;font-weight:600;font-size:15px;margin:12px 0 4px}
+.field-hint{margin:6px 0 0;font-size:14px;color:var(--muted)}
+.who{margin:2px 0 0;font-size:15px;color:var(--muted)}
 .msg{min-height:1.5em;margin:8px 0 0;font-size:15px}
 .msg.err{color:var(--bad)} .msg.ok{color:var(--good)}
 
@@ -62,6 +64,14 @@ label{display:block;font-weight:600;font-size:15px;margin:12px 0 4px}
 .add-row{display:flex;gap:8px}
 .add-row input{flex:1;min-width:0}
 .hint{margin:4px 0 0;font-size:15px}
+
+/* Installation */
+.top-acts{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+.install{margin-top:12px;background:var(--pick-soft);border:1px solid var(--line);border-radius:16px;padding:14px 16px}
+.install h2{font-size:20px}
+.install p{margin:6px 0 10px}
+.install summary{font-weight:600;color:var(--pick);min-height:44px;display:flex;align-items:center;cursor:pointer}
+.install ol{margin:4px 0 8px;padding-left:22px;display:grid;gap:6px}
 
 /* Catégories */
 .chips{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;padding-block:14px 8px;position:sticky;top:0;z-index:5;background:var(--bg)}

@@ -25,13 +25,14 @@
     <h1>Jjim</h1>
     <p class="lede">Colle le lien d'un article vu en ligne : il s'ajoute à tes listes avec sa photo, son prix et le vendeur.</p>
     <form id="auth-form" novalidate>
-      <label for="auth-email">Adresse e-mail</label>
-      <input id="auth-email" type="email" autocomplete="email" required inputmode="email">
-      <label for="auth-pass">Mot de passe</label>
-      <input id="auth-pass" type="password" autocomplete="current-password" required minlength="6">
+      <label for="auth-name">Ton prénom ou pseudo</label>
+      <input id="auth-name" type="text" autocomplete="username" required minlength="2" maxlength="30" autocapitalize="words" spellcheck="false">
+      <label for="auth-pass">Ton code</label>
+      <input id="auth-pass" type="password" autocomplete="current-password" required minlength="6" maxlength="72">
+      <p class="field-hint" id="auth-hint">Au moins 6 caractères (chiffres, lettres…). Garde-le bien : il sert à retrouver tes articles sur n'importe quel téléphone.</p>
       <p id="auth-msg" class="msg" role="status" aria-live="polite"></p>
-      <button type="submit" class="btn primary" id="auth-submit">Se connecter</button>
-      <button type="button" class="btn link" id="auth-switch">Première fois ? Créer mon compte</button>
+      <button type="submit" class="btn primary" id="auth-submit">Me connecter</button>
+      <button type="button" class="btn link" id="auth-switch">Nouveau ? Créer mon profil</button>
     </form>
   </div>
 </section>
@@ -40,8 +41,11 @@
 <div id="app" hidden>
   <header class="top">
     <div class="top-row">
-      <h1>Jjim</h1>
-      <button class="btn ghost small" id="logout" type="button">Se déconnecter</button>
+      <div><h1>Jjim</h1><p class="who" id="who"></p></div>
+      <div class="top-acts">
+        <button class="btn ghost small" id="install-show" type="button" hidden>Installer</button>
+        <button class="btn ghost small" id="logout" type="button">Changer de profil</button>
+      </div>
     </div>
     <form id="add-form" class="add" novalidate>
       <label for="add-url" class="add-label">Colle le lien d'un article</label>
@@ -53,6 +57,24 @@
       <p class="hint"><button type="button" class="btn link inline" id="add-manual">Ajouter sans lien</button></p>
     </form>
   </header>
+
+  <section id="install" class="install" aria-labelledby="install-h" hidden>
+    <h2 id="install-h">Installer Jjim sur ton téléphone</h2>
+    <p>Jjim s'ouvre alors comme une vraie appli, et tu peux lui partager un article depuis n'importe quel site.</p>
+    <button type="button" class="btn primary" id="install-go" hidden>Installer l'app</button>
+    <details id="install-steps">
+      <summary>Les étapes avec Chrome sur Android</summary>
+      <ol>
+        <li>Ouvre <strong>marine-data.github.io/Jjim</strong> dans <strong>Chrome</strong> et connecte-toi.</li>
+        <li>Appuie sur le menu <strong>⋮</strong> en haut à droite.</li>
+        <li>Choisis <strong>« Ajouter à l'écran d'accueil »</strong>, puis <strong>« Installer »</strong> (selon la version : « Installer l'application »).</li>
+        <li>Confirme avec <strong>« Installer »</strong> : l'icône Jjim apparaît sur ton écran d'accueil et dans tes applis.</li>
+        <li>Pour ajouter un article : sur sa page, appuie sur <strong>⋮ puis Partager</strong> (ou l'icône de partage), et choisis <strong>Jjim</strong>. La fiche se remplit toute seule.</li>
+      </ol>
+      <p class="meta">Si Jjim n'apparaît pas dans le menu Partager, ouvre l'appli Jjim une fois depuis son icône, puis réessaie. Tu peux aussi copier le lien et appuyer sur « Coller » dans Jjim.</p>
+    </details>
+    <button type="button" class="btn link" id="install-later">Masquer</button>
+  </section>
 
   <nav class="chips" id="chips" aria-label="Catégories"></nav>
 

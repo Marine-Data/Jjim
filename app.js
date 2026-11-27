@@ -35,35 +35,42 @@ function fail(e, what = "Action impossible") { console.error(e); toast(`${what} 
   if (p.has("url") || p.has("text") || p.has("title")) history.replaceState(null, "", location.pathname);
 })();
 
-/* ---------- Connexion ---------- */
+/* ---------- Connexion par profil (prénom + code) ---------- */
+// Chaque profil est un compte Supabase dont l'adresse est fabriquée à partir du prénom (aucun e-mail envoyé).
+const slug = (name) => name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+const profileEmail = (name) => `${slug(name)}@jjim.invalid`;
 let signUpMode = false;
 function showAuth() { $("#app").hidden = true; $("#auth").hidden = false; }
 $("#auth-switch").addEventListener("click", () => {
   signUpMode = !signUpMode;
-  $("#auth-submit").textContent = signUpMode ? "Créer mon compte" : "Se connecter";
-  $("#auth-switch").textContent = signUpMode ? "J'ai déjà un compte : me connecter" : "Première fois ? Créer mon compte";
+  $("#auth-submit").textContent = signUpMode ? "Créer mon profil" : "Me connecter";
+  $("#auth-switch").textContent = signUpMode ? "J'ai déjà un profil : me connecter" : "Nouveau ? Créer mon profil";
   $("#auth-pass").autocomplete = signUpMode ? "new-password" : "current-password";
+  $("#auth-pass").previousElementSibling.textContent = signUpMode ? "Choisis ton code" : "Ton code";
   setMsg("#auth-msg", "");
 });
 function setMsg(sel, text, kind = "") { const m = $(sel); m.textContent = text; m.className = "msg " + kind; }
 $("#auth-form").addEventListener("submit", async (e) => {
   e.preventDefault();
-  const email = $("#auth-email").value.trim(), password = $("#auth-pass").value;
-  if (!email || password.length < 6) return setMsg("#auth-msg", "Indique ton e-mail et un mot de passe d'au moins 6 caractères.", "err");
+  const name = $("#auth-name").value.trim().replace(/\s+/g, " "), code = $("#auth-pass").value;
+  if (name.length < 2 || slug(name).length < 2) return setMsg("#auth-msg", "Indique ton prénom ou pseudo (au moins 2 lettres).", "err");
+  if (code.length < 6) return setMsg("#auth-msg", "Le code doit faire au moins 6 caractères.", "err");
   const btn = $("#auth-submit"); btn.disabled = true;
   try {
     if (signUpMode) {
-      const { data, error } = await sb.auth.signUp({ email, password, options: { emailRedirectTo: location.origin + location.pathname } });
-      if (error) throw error;
-      if (!data.session) setMsg("#auth-msg", "Compte créé. Ouvre le lien reçu par e-mail pour le confirmer, puis reviens te connecter ici.", "ok");
-    } else {
-      const { error } = await sb.auth.signInWithPassword({ email, password });
-      if (error) throw error;
+      const { data, error } = await sb.functions.invoke("achats-profile", { body: { name, code } });
+      if (error) {
+        let msg = error.message;
+        try { msg = (await error.context.json()).error || msg; } catch {}
+        throw new Error(msg);
+      }
+      if (!data?.ok) throw new Error(data?.error || "Création impossible");
     }
+    const { error } = await sb.auth.signInWithPassword({ email: profileEmail(name), password: code });
+    if (error) throw error;
   } catch (err) {
-    const t = /invalid login/i.test(err.message) ? "E-mail ou mot de passe incorrect."
-      : /not confirmed/i.test(err.message) ? "Confirme d'abord ton adresse avec le lien reçu par e-mail."
-      : /already registered/i.test(err.message) ? "Ce compte existe déjà : connecte-toi."
+    const t = /invalid login|invalid credentials/i.test(err.message) ? "Prénom ou code incorrect. Nouveau ici ? Crée d'abord ton profil."
+      : /rate limit|too many/i.test(err.message) ? "Trop d'essais : attends quelques minutes."
       : err.message;
     setMsg("#auth-msg", t, "err");
   } finally { btn.disabled = false; }
@@ -79,6 +86,8 @@ sb.auth.onAuthStateChange((_ev, session) => {
 /* ---------- Données ---------- */
 async function start() {
   $("#auth").hidden = true; $("#app").hidden = false;
+  const nm = user.user_metadata?.jjim_name;
+  $("#who").textContent = nm ? `Profil : ${nm}` : "";
   const cached = store.get("jjim-cache-" + user.id);
   if (cached) { try { ({ cats, items, budget } = JSON.parse(cached)); render(); } catch {} }
   await load();
@@ -365,6 +374,27 @@ $("#import-bf").addEventListener("click", async (e) => {
     await load(); toast(`${rows.length} articles importés`);
   } catch (err) { fail(err, "Import impossible"); b.disabled = false; b.textContent = "Reprendre ma sélection Black Friday"; }
 });
+
+/* ---------- Installation (Chrome Android) ---------- */
+const standalone = () => matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+let installEvt = null;
+function renderInstall() {
+  const hide = standalone() || store.get("jjim-install-hidden") === "1";
+  $("#install").hidden = hide;
+  $("#install-show").hidden = standalone() || !hide;
+  $("#install-go").hidden = !installEvt;
+}
+addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); installEvt = e; renderInstall(); });
+addEventListener("appinstalled", () => { installEvt = null; toast("Jjim est installé sur ton téléphone"); renderInstall(); });
+$("#install-go").addEventListener("click", async () => {
+  if (!installEvt) return;
+  installEvt.prompt();
+  await installEvt.userChoice.catch(() => {});
+  installEvt = null; renderInstall();
+});
+$("#install-later").addEventListener("click", () => { store.set("jjim-install-hidden", "1"); renderInstall(); toast("Le bouton « Installer » en haut réaffiche les étapes."); });
+$("#install-show").addEventListener("click", () => { store.set("jjim-install-hidden", "0"); renderInstall(); $("#install-steps").open = true; $("#install").scrollIntoView({ block: "nearest" }); });
+renderInstall();
 
 /* ---------- Démarrage ---------- */
 sb.auth.getSession().then(({ data }) => { if (!data.session) showAuth(); });
