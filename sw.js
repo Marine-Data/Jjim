@@ -1,9 +1,10 @@
 // Garde l'appli en cache pour qu'elle s'ouvre vite avec le partage de connexion.
 // Les données (Supabase) ne passent jamais par ce cache.
-const CACHE = "jjim-v7";
-const SHELL = ["./", "index.html", "app.css", "app.js", "config.js", "manifest.webmanifest", "icons/icon.svg", "icons/icon-192.png",
+// À chaque mise en ligne : même numéro ici et dans index.html (?v=…), sinon la page neuve charge l'ancien code.
+const CACHE = "jjim-v8";
+const SHELL = ["./", "index.html", "app.css?v=8", "app.js?v=8", "config.js?v=8", "manifest.webmanifest", "icons/icon.svg", "icons/icon-192.png",
   "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"];
-self.addEventListener("install", (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting())); });
+self.addEventListener("install", (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL.map((u) => new Request(u, { cache: "reload" })))).then(() => self.skipWaiting())); });
 self.addEventListener("activate", (e) => {
   e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
 });
