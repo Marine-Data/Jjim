@@ -38,6 +38,7 @@ Si Jjim n'apparaît pas dans le menu Partager, ouvre une fois l'appli depuis son
 - Site statique (HTML, CSS, JS sans build), publié par GitHub Pages depuis `main`.
 - Supabase (projet `saraillon`) : tables `achats_categories`, `achats_items`, `achats_settings`, protégées par RLS (chaque compte ne voit que ses données). Schéma : `supabase/migrations/001_achats.sql`.
 - Fonction Edge `achats-profile` : crée un profil (compte Supabase Auth `prénom@jjim.invalid`, aucun e-mail envoyé, adresse non distribuable). La connexion se fait ensuite avec `signInWithPassword`.
+- Fonction Edge `achats-recover` : « Pseudo ou code oublié ? ». Un lien Supabase arrive par e-mail ; la fonction vérifie que la session vient bien de ce lien (moins de 30 min), puis change le code du profil relié à l'adresse dans `achats_recovery`. Cette table n'est accessible qu'au serveur ; l'adresse s'y ajoute à la main pour l'instant.
 - Fonction Edge `achats-extract` (`supabase/functions/achats-extract`) : lit la page du produit (JSON-LD, Open Graph) et renvoie nom, prix, photo, vendeur. Réservée aux utilisateurs connectés.
 - `sw.js` garde l'appli en cache pour qu'elle s'ouvre vite avec un partage de connexion.
 - `data/import-black-friday.json` : la sélection Black Friday 2026, importable depuis l'écran vide.

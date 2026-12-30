@@ -32,8 +32,26 @@
       <p class="field-hint">Au moins 6 caractères. Il sert à retrouver tes articles sur n'importe quel téléphone.</p>
       <p id="auth-msg" class="msg" role="status" aria-live="polite"></p>
       <button type="submit" class="btn primary" id="auth-submit">Me connecter</button>
+      <button type="button" class="btn link" id="auth-forgot">Pseudo ou code oublié ?</button>
       <button type="button" class="btn link" id="auth-switch">Nouveau ? Créer mon profil</button>
       <button type="button" class="btn link" id="auth-back" hidden>Revenir à la liste partagée</button>
+    </form>
+    <form id="forgot-form" novalidate hidden>
+      <label for="forgot-mail">Ton e-mail</label>
+      <input id="forgot-mail" type="email" autocomplete="email" required>
+      <p class="field-hint">Tu reçois un lien pour retrouver ton pseudo et choisir un nouveau code.</p>
+      <p id="forgot-msg" class="msg" role="status" aria-live="polite"></p>
+      <button type="submit" class="btn primary" id="forgot-submit">M'envoyer le lien</button>
+      <button type="button" class="btn link" id="forgot-back">Revenir à la connexion</button>
+    </form>
+    <form id="reset-form" novalidate hidden>
+      <p>Ton pseudo : <strong id="reset-who"></strong></p>
+      <input id="reset-user" type="text" autocomplete="username" hidden>
+      <label for="reset-pass">Choisis ton nouveau code</label>
+      <input id="reset-pass" type="password" autocomplete="new-password" required minlength="6" maxlength="72">
+      <p class="field-hint">Au moins 6 caractères. Tes articles ne changent pas.</p>
+      <p id="reset-msg" class="msg" role="status" aria-live="polite"></p>
+      <button type="submit" class="btn primary" id="reset-submit">Enregistrer et ouvrir Jjim</button>
     </form>
   </div>
 </section>

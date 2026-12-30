@@ -2,6 +2,15 @@
 (() => {
 "use strict";
 const { supabaseUrl, supabaseKey } = window.ENVIES_CONFIG;
+// Retour du lien « Code oublié ? » : on retire les jetons de l'adresse avant de créer le client,
+// pour que ce lien n'ouvre jamais de session dans Jjim (il sert seulement à choisir un nouveau code).
+const back = (() => {
+  const h = new URLSearchParams(location.hash.slice(1));
+  if (!h.has("access_token") && !h.has("error_code") && !h.has("error")) return null;
+  history.replaceState(null, "", location.pathname + location.search);
+  return { token: h.get("access_token") };
+})();
+let recovering = !!back;   // tant que le nouveau code n'est pas choisi, un profil déjà ouvert ne prend pas l'écran
 const sb = window.supabase.createClient(supabaseUrl, supabaseKey, {
   auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true },
 });
@@ -78,6 +87,68 @@ $("#auth-switch").addEventListener("click", () => {
   $("#auth-pass").previousElementSibling.textContent = signUpMode ? "Choisis ton code" : "Ton code";
   setMsg("#auth-msg", "");
 });
+
+/* ---------- Code oublié : lien par e-mail, puis nouveau code ---------- */
+const FORMS = ["#auth-form", "#forgot-form", "#reset-form"];
+function showForm(id) { for (const f of FORMS) $(f).hidden = f !== id; }
+// Client à part, sans mémoire : la session du lien ne se mélange pas à celle du profil.
+const mailClient = (token) => window.supabase.createClient(supabaseUrl, supabaseKey, {
+  auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false, storageKey: "jjim-recover" },
+  ...(token ? { global: { headers: { Authorization: "Bearer " + token } } } : {}),
+});
+async function recover(body) {
+  const { data, error } = await mailClient(back.token).functions.invoke("achats-recover", { body });
+  if (error) { let msg = "Pas de réseau : réessaie dans un instant."; try { msg = (await error.context.json()).error || msg; } catch {} throw new Error(msg); }
+  return data;
+}
+function openForgot(msg = "") {
+  showAuth(); showForm("#forgot-form");
+  const n = $("#auth-name").value.trim(); if (n.includes("@")) $("#forgot-mail").value = n;
+  setMsg("#forgot-msg", msg, msg ? "err" : "");
+}
+$("#auth-forgot").addEventListener("click", () => openForgot());
+$("#forgot-back").addEventListener("click", () => showForm("#auth-form"));
+$("#forgot-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const email = $("#forgot-mail").value.trim().toLowerCase();
+  if (!/^\S+@\S+\.\S+$/.test(email)) return setMsg("#forgot-msg", "Indique ton adresse e-mail.", "err");
+  const btn = $("#forgot-submit"); btn.disabled = true; setMsg("#forgot-msg", "");
+  try {
+    const { error } = await mailClient().auth.signInWithOtp({ email, options: { shouldCreateUser: false, emailRedirectTo: appUrl } });
+    // Même réponse pour une adresse inconnue : on ne révèle pas qui a un compte.
+    if (error && !/signups not allowed|not found/i.test(error.message)) throw error;
+    setMsg("#forgot-msg", "Si un profil est relié à cette adresse, le lien arrive. Regarde aussi dans les indésirables.", "ok");
+  } catch (err) {
+    setMsg("#forgot-msg", /rate limit|security purposes|too many/i.test(err.message) ? "Un lien vient déjà d'être demandé : attends un peu avant de réessayer."
+      : "L'envoi n'a pas marché : réessaie dans un instant.", "err");
+  } finally { btn.disabled = false; }
+});
+let resetName = "";
+async function openReset() {
+  if (!back.token) return openForgot("Ce lien n'est plus valable. Demande-en un nouveau.");
+  showAuth(); showForm("");
+  $("#auth-lede").textContent = "Vérification du lien…";
+  try { resetName = (await recover({})).name; }
+  catch (err) { return openForgot(err.message); }
+  $("#auth-lede").textContent = "";
+  $("#reset-who").textContent = resetName; $("#reset-user").value = resetName;
+  showForm("#reset-form"); $("#reset-pass").focus();
+}
+$("#reset-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const code = $("#reset-pass").value;
+  if (code.length < 6) return setMsg("#reset-msg", "Le code doit faire au moins 6 caractères.", "err");
+  const btn = $("#reset-submit"); btn.disabled = true; setMsg("#reset-msg", "");
+  try {
+    await recover({ code });
+    recovering = false;
+    const { error } = await sb.auth.signInWithPassword({ email: profileEmail(resetName), password: code });
+    if (error) throw error;
+    showForm("#auth-form"); toast("Nouveau code enregistré");
+  } catch (err) { setMsg("#reset-msg", err.message, "err"); }
+  finally { btn.disabled = false; $("#reset-pass").value = ""; }
+});
+
 $("#auth-back").addEventListener("click", () => { pendingCopy = null; show("#shared"); });
 $("#auth-form").addEventListener("submit", async (e) => {
   e.preventDefault();
@@ -102,6 +173,7 @@ $("#auth-form").addEventListener("submit", async (e) => {
 });
 
 sb.auth.onAuthStateChange((_ev, session) => {
+  if (recovering) return;
   const u = session?.user ?? null;
   if (u && u.id !== user?.id) { user = u; afterLogin(); }
   else if (!u && user) { user = null; cats = []; items = []; loaded = false; shareToken ? show("#shared") : showAuth(); }
@@ -720,8 +792,11 @@ $("#install-later").addEventListener("click", () => { store.set("jjim-install-hi
 renderInstall();
 
 /* ---------- Démarrage ---------- */
-if (shareToken) openShared();
-sb.auth.getSession().then(({ data }) => { if (!data.session && !shareToken) showAuth(); });
+if (back) openReset();
+else {
+  if (shareToken) openShared();
+  sb.auth.getSession().then(({ data }) => { if (!data.session && !shareToken) showAuth(); });
+}
 $("#shared-open").addEventListener("click", (e) => {
   e.preventDefault(); shareToken = null; history.replaceState(null, "", location.pathname);
   user ? start() : showAuth();
