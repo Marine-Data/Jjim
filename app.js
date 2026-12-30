@@ -520,16 +520,20 @@ for (const d of document.querySelectorAll("dialog")) d.addEventListener("click",
 
 function renderHist(it) {
   const box = $("#hist"), h = it ? hist[it.id] || [] : [];
+  const jour = (d) => new Date(d).toLocaleDateString("fr-FR");
+  // Dernier essai sans prix lu : la boutique n'a pas donné son prix, on ne dit pas « vérifié ».
+  const nonLu = !!(it && it.price_checked_at && (!it.price_read_at || Date.parse(it.price_read_at) < Date.parse(it.price_checked_at)));
+  const nonLuTexte = nonLu ? `Prix non lu le ${jour(it.price_checked_at)} : la boutique n'a pas donné son prix.${it.price_read_at ? ` Dernière lecture le ${jour(it.price_read_at)}.` : ""}` : "";
   if (h.length < 2) {
     box.hidden = !(it && it.price_checked_at);
-    if (it && it.price_checked_at) box.innerHTML = `Prix vérifié le ${new Date(it.price_checked_at).toLocaleDateString("fr-FR")}, pas de changement.`;
+    if (it && it.price_checked_at) box.textContent = nonLu ? nonLuTexte : `Prix vérifié le ${jour(it.price_checked_at)}, pas de changement.`;
     return;
   }
   const ps = h.map((x) => x.price), min = Math.min(...ps), max = Math.max(...ps), low = h.find((x) => x.price === min);
   const W = 300, H = 44, pts = h.map((x, i) => `${(i / (h.length - 1) * W).toFixed(1)},${(max === min ? H / 2 : H - 4 - (x.price - min) / (max - min) * (H - 8)).toFixed(1)}`).join(" ");
   box.hidden = false;
   box.innerHTML = `Historique du prix : <strong>${eur(min)}</strong> au plus bas (le ${new Date(low.at).toLocaleDateString("fr-FR")}), ${eur(max)} au plus haut.
-    <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Évolution du prix sur ${h.length} relevés"><polyline points="${pts}" fill="none" stroke="currentColor" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>`;
+    <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Évolution du prix sur ${h.length} relevés"><polyline points="${pts}" fill="none" stroke="currentColor" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>${nonLuTexte}`;
 }
 $("#q-share").addEventListener("click", () => shareItem(editing));
 $("#q-bought").addEventListener("click", () => { const it = editing; if (!it) return; dlg.close(); toggleBought(it); });
@@ -746,13 +750,13 @@ $("#menu-dlg").addEventListener("click", async (e) => {
 let checking = false;
 async function checkPrices(force) {
   if (checking || !user || !navigator.onLine) { if (force && !navigator.onLine) toast("Il faut du réseau pour actualiser les prix"); return; }
-  checking = true; const drops = [], ups = []; let checked = 0;
+  checking = true; const drops = [], ups = []; let checked = 0, unread = 0;
   if (force) toast("Vérification des prix…", null, 60000);
   try {
     for (let i = 0; i < (force ? 4 : 1); i++) {
       const { data, error } = await sb.functions.invoke("achats-price-check", { body: { force: force && i === 0 } });
       if (error || !data) break;
-      checked += data.checked;
+      checked += data.checked; unread += data.unread || 0;
       for (const c of data.changed) (c.before != null && c.after < c.before ? drops : ups).push(c);
       if (!data.remaining) break;
     }
@@ -760,7 +764,7 @@ async function checkPrices(force) {
   if (checked) await load();
   if (drops.length === 1) toast(`Baisse : ${drops[0].title.slice(0, 40)} passe à ${eur(drops[0].after)} (−${eur(Math.round((drops[0].before - drops[0].after) * 100) / 100)})`, null, 7000);
   else if (drops.length > 1) toast(`${drops.length} prix ont baissé. Trie par « Plus grosse baisse » pour les voir.`, null, 7000);
-  else if (force) toast(checked ? `${checked} article${checked > 1 ? "s" : ""} vérifié${checked > 1 ? "s" : ""}${ups.length ? `, ${ups.length} prix en hausse` : ", pas de baisse"}.` : "Rien à vérifier : ajoute des liens à tes articles.");
+  else if (force) toast(checked ? `${checked - unread} prix lu${checked - unread > 1 ? "s" : ""}${unread ? `, ${unread} non lu${unread > 1 ? "s" : ""}` : ""}${ups.length ? `, ${ups.length} en hausse` : ", pas de baisse"}.` : "Rien à vérifier : ajoute des liens à tes articles.");
 }
 
 /* ---------- Import de la sélection Black Friday ---------- */

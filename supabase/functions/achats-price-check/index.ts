@@ -36,7 +36,7 @@ Deno.serve(async (req) => {
   const batch = due.slice(0, BATCH);
 
   const changed: { id: string; title: string; before: number | null; after: number }[] = [];
-  let checked = 0;
+  let checked = 0, unread = 0; // unread : essais où la boutique n'a pas donné son prix
   const work = async (it: typeof batch[number]) => {
     let r: any = null;
     try {
@@ -46,8 +46,11 @@ Deno.serve(async (req) => {
       });
       if (res.ok) r = await res.json();
     } catch { /* site injoignable : on réessaiera plus tard */ }
-    const patch: Record<string, unknown> = { price_checked_at: new Date().toISOString() };
+    // price_checked_at = dernier essai (fait tourner les articles) ; price_read_at = dernier prix vraiment lu.
+    const essai = new Date().toISOString();
+    const patch: Record<string, unknown> = { price_checked_at: essai };
     const p = r && !r.partial && typeof r.price === "number" ? r.price : null;
+    if (p != null) patch.price_read_at = essai; else unread++;
     if (p != null && p !== (it.price == null ? null : Number(it.price))) {
       patch.price = p;
       changed.push({ id: it.id, title: it.title, before: it.price == null ? null : Number(it.price), after: p });
@@ -59,5 +62,5 @@ Deno.serve(async (req) => {
   const queue = [...batch];
   await Promise.all(Array.from({ length: PARALLEL }, async () => { while (queue.length) await work(queue.shift()!); }));
 
-  return json({ checked, remaining: due.length - batch.length, changed });
+  return json({ checked, unread, remaining: due.length - batch.length, changed });
 });
