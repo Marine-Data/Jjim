@@ -11,8 +11,16 @@ const back = (() => {
   return { token: h.get("access_token") };
 })();
 let recovering = !!back;   // tant que le nouveau code n'est pas choisi, un profil déjà ouvert ne prend pas l'écran
+// Planya est sur la même adresse et la même base : sans clé à part, chaque connexion à l'une fermait l'autre.
+const AUTH_KEY = "jjim-auth";
+try {
+  const old = localStorage.getItem("sb-iupghubmnibbdipingnj-auth-token");
+  if (old && !localStorage.getItem(AUTH_KEY) && JSON.parse(old)?.user?.email?.endsWith("@jjim.invalid")) {
+    localStorage.setItem(AUTH_KEY, old); localStorage.removeItem("sb-iupghubmnibbdipingnj-auth-token");
+  }
+} catch {}
 const sb = window.supabase.createClient(supabaseUrl, supabaseKey, {
-  auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true },
+  auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false, storageKey: AUTH_KEY },
 });
 
 const $ = (s, r = document) => r.querySelector(s);
